@@ -24,7 +24,7 @@ const SETUP_MARKER = '.gpu-setup-complete';
  * @returns {boolean}
  */
 function isSetupComplete() {
-    const markerPath = path.join(config.paths.backendCwd, SETUP_MARKER);
+    const markerPath = process.env.UNWEAVE_SETUP_MARKER || path.join(config.paths.backendCwd, SETUP_MARKER);
     return fs.existsSync(markerPath);
 }
 
@@ -33,7 +33,7 @@ function isSetupComplete() {
  * @param {Object} gpuInfo - Result from detectGPU()
  */
 function markSetupComplete(gpuInfo) {
-    const markerPath = path.join(config.paths.backendCwd, SETUP_MARKER);
+    const markerPath = process.env.UNWEAVE_SETUP_MARKER || path.join(config.paths.backendCwd, SETUP_MARKER);
     const data = {
         completedAt: new Date().toISOString(),
         gpuInfo,
@@ -46,7 +46,7 @@ function markSetupComplete(gpuInfo) {
  * @returns {Object|null} Saved GPU info, or null if not set up
  */
 function getSavedSetup() {
-    const markerPath = path.join(config.paths.backendCwd, SETUP_MARKER);
+    const markerPath = process.env.UNWEAVE_SETUP_MARKER || path.join(config.paths.backendCwd, SETUP_MARKER);
     if (!fs.existsSync(markerPath)) return null;
     try {
         return JSON.parse(fs.readFileSync(markerPath, 'utf-8'));

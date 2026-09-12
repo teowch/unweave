@@ -31,6 +31,8 @@ CORS(app, origins=[
     'http://localhost:5173',
     'http://127.0.0.1:3000',
     'http://127.0.0.1:5173',
+    f"http://localhost:{os.environ.get('FRONTEND_PORT', '5173')}",
+    f"http://127.0.0.1:{os.environ.get('FRONTEND_PORT', '5173')}",
     'app://*',       # Electron file:// via custom scheme
     'unweave://*',   # Custom protocol
 ])

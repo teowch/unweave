@@ -6,7 +6,7 @@ import axios from 'axios';
 const isElectron = typeof window !== 'undefined' && window.electronAPI?.isElectron;
 export { isElectron };
 
-export const BASE = 'http://127.0.0.1:5000';
+export const BASE = import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:5000';
 export const API_BASE = `${BASE}/api`;
 export const SSE_BASE = `${BASE}/api/sse`;
 

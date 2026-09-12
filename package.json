@@ -1,10 +1,16 @@
 {
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "concurrently": "^9.2.1"
   },
   "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:recovery": "playwright test url-recovery.spec.cjs",
+    "test:e2e:smoke": "playwright test desktop.spec.cjs",
+    "test:e2e:report": "playwright show-report",
     "start-backend": "cd backend && .\\.venv\\Scripts\\python.exe api.py",
     "start-frontend": "cd frontend && npm run dev",
-    "start": "concurrently -n \"BACKEND,FRONTEND\" -c \"yellow,blue\" \"npm run start-backend\" \"npm run start-frontend\""
+    "start": "concurrently -n \"BACKEND,FRONTEND\" -c \"yellow,blue\" \"npm run start-backend\" \"npm run start-frontend\"",
+    "test:e2e:youtube": "node tests/e2e/run-youtube.cjs"
   }
 }

@@ -45,9 +45,7 @@ const paths = {
         : path.join(process.resourcesPath, 'frontend-dist'),
 
     // Library (audio projects)
-    library: isDev
-        ? path.join(PROJECT_ROOT, 'Library')
-        : path.join(PROJECT_ROOT, 'Library'), // TODO: Phase 6 — user-configurable
+    library: process.env.LIBRARY_PATH || path.join(PROJECT_ROOT, 'Library'),
 };
 
 // ── Sidecar Settings ───────────────────────────────────────────

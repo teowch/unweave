@@ -115,6 +115,16 @@ npm run dev
 
 Electron will launch the desktop shell and connect to the local backend/frontend dev servers.
 
+## Desktop E2E Test
+
+Run `npm run test:e2e:smoke` for the generated-audio desktop smoke test, or
+`npm run test:e2e:recovery` to download generated audio from a local URL, interrupt
+inference, and verify safe resume, rerun from source, and discard.
+`npm run test:e2e` runs both suites. Use `npm run test:e2e:youtube` for optional
+live YouTube coverage. Cached model weights are required to run without internet.
+See [E2E setup and diagnostics](tests/e2e/README.md) for prerequisites, isolation,
+and failure artifacts.
+
 ## Production Builds
 
 Build the renderer:

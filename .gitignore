@@ -12,3 +12,5 @@ frontend/dist/
 electron/resources/
 vendor/
 .gpu-setup-complete
+test-results/
+playwright-report/
