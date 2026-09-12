@@ -1,0 +1,150 @@
+<div id="unweave-concept" aria-label="Unweave workflow proposal">
+  <style>
+    #unweave-concept{--uw-bg:light-dark(#f5f6f8,#111419);--uw-panel:light-dark(#ffffff,#1a1e25);--uw-fg:light-dark(#17212b,#edf1f5);--uw-muted:light-dark(#586474,#adb7c5);--uw-line:light-dark(#d8dfe7,#343c48);--uw-accent:light-dark(#176a58,#90ddc2);--uw-on-accent:light-dark(#ffffff,#10231d);--uw-row:20px;background:var(--uw-bg);color:var(--uw-fg);font:14px/1.5 system-ui,sans-serif;border:1px solid var(--uw-line);border-radius:12px;overflow:hidden}
+    #unweave-concept *{box-sizing:border-box}
+    #unweave-concept button,#unweave-concept input,#unweave-concept select{font:inherit;color:inherit}
+    #unweave-concept button{background:var(--uw-panel);border:1px solid var(--uw-line);border-radius:7px;padding:9px 13px;cursor:pointer}
+    #unweave-concept button:disabled{opacity:.55;cursor:default}
+    #unweave-concept button[aria-pressed=true],#unweave-concept .uw-primary{background:var(--uw-accent);color:var(--uw-on-accent);border-color:var(--uw-accent)}
+    #unweave-concept .uw-chrome{padding:16px 22px;border-bottom:1px solid var(--uw-line);display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+    #unweave-concept .uw-brand{font-weight:500;letter-spacing:3px}
+    #unweave-concept .uw-note{color:var(--uw-muted);font-size:12px}
+    #unweave-concept nav{display:flex;gap:8px;flex-wrap:wrap}
+    #unweave-concept main{padding:28px;min-height:490px}
+    #unweave-concept h2{font-size:25px;font-weight:500;margin:0 0 7px}
+    #unweave-concept h3{font-size:16px;font-weight:500;margin:0 0 6px}
+    #unweave-concept p{margin:0 0 18px;color:var(--uw-muted)}
+    #unweave-concept .uw-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+    #unweave-concept .uw-input{padding:13px;background:var(--uw-panel);border:1px solid var(--uw-line);border-radius:7px;width:100%;margin:7px 0 20px}
+    #unweave-concept .uw-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 20px}
+    #unweave-concept .uw-choice{text-align:left;min-height:125px;display:flex;flex-direction:column;gap:10px}
+    #unweave-concept .uw-choice small{font-size:13px}
+    #unweave-concept .uw-footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:24px}
+    #unweave-concept details{color:var(--uw-muted);margin:12px 0}
+    #unweave-concept summary{cursor:pointer}
+    #unweave-concept .uw-transport{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 0;border-top:1px solid var(--uw-line);border-bottom:1px solid var(--uw-line)}
+    #unweave-concept .uw-stem{padding:var(--uw-row) 0;border-bottom:1px solid var(--uw-line);display:grid;grid-template-columns:100px minmax(80px,1fr) 155px;gap:16px;align-items:center}
+    #unweave-concept .uw-stem[data-muted=true] .uw-wave{opacity:.25}
+    #unweave-concept .uw-wave{display:flex;align-items:center;gap:3px;height:42px;overflow:hidden;color:var(--uw-accent)}
+    #unweave-concept .uw-wave i{display:block;flex:1;min-width:2px;background:currentColor;border-radius:2px}
+    #unweave-concept .uw-mix-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    #unweave-concept .uw-mix-controls button{padding:5px 8px;font-size:12px}
+    #unweave-concept .uw-mix-controls label{display:flex;gap:5px;align-items:center;width:100%;font-size:12px}
+    #unweave-concept input[type=range]{width:90px;accent-color:var(--uw-accent)}
+    #unweave-concept .uw-export{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+    #unweave-concept .uw-export-options{display:flex;flex-direction:column;gap:12px}
+    #unweave-concept .uw-export-options .uw-choice{min-height:110px}
+    #unweave-concept .uw-summary{padding:22px;background:var(--uw-panel);border:1px solid var(--uw-line);border-radius:9px}
+    #unweave-concept .uw-checks{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
+    #unweave-concept .uw-status{color:var(--uw-muted);margin-top:15px}
+    #unweave-concept [hidden]{display:none!important}
+    @media(max-width:650px){#unweave-concept main{padding:18px;min-height:0}#unweave-concept .uw-options,#unweave-concept .uw-export{grid-template-columns:1fr}#unweave-concept .uw-choice{min-height:85px}#unweave-concept .uw-stem{grid-template-columns:75px minmax(50px,1fr)}#unweave-concept .uw-mix-controls{grid-column:1/-1}#unweave-concept .uw-mix-controls label{width:auto}#unweave-concept .uw-chrome{padding:14px}#unweave-concept nav button{padding:8px}}
+  </style>
+  <header class="uw-chrome">
+    <span class="uw-brand">UNWEAVE</span>
+    <nav aria-label="Proposed workflow">
+      <button data-view="import" aria-pressed="true">1. Add song</button>
+      <button data-view="listen" aria-pressed="false">2. Listen</button>
+      <button data-view="export" aria-pressed="false">3. Export</button>
+    </nav>
+    <span class="uw-note">Design preview · sample project · no audio</span>
+  </header>
+  <main>
+    <section data-panel="import">
+      <h2>Make the song yours.</h2>
+      <p>Isolate a part to learn it. Take the stems into your next remix.</p>
+      <label for="uw-source">Audio file or song URL</label>
+      <input id="uw-source" class="uw-input" value="Evening session.wav" readonly aria-describedby="uw-source-note">
+      <span class="uw-note" id="uw-source-note">Example file selected for this preview</span>
+      <h3 style="margin-top:24px">What would you like to separate?</h3>
+      <div class="uw-options">
+        <button class="uw-choice" data-preset="2" aria-pressed="false"><strong>Vocals + instrumental</strong><small>A vocal track and a backing track.</small></button>
+        <button class="uw-choice" data-preset="4" aria-pressed="false"><strong>Four stems</strong><small>Vocals, drums, bass, and other instruments.</small></button>
+        <button class="uw-choice" data-preset="6" aria-pressed="true"><strong>Six stems</strong><small>Add separate guitar and piano tracks.</small></button>
+      </div>
+      <details><summary>Advanced separation</summary><p style="margin-top:10px">The full module picker stays available here, including lead/backing vocals and alternative models. Only your selected modules run.</p></details>
+      <div class="uw-footer"><span id="uw-output" aria-live="polite">6 output stems · processed on your computer</span><button class="uw-primary" id="uw-next">Preview listening workspace →</button></div>
+    </section>
+    <section data-panel="listen" hidden>
+      <div class="uw-heading"><div><h2>Evening session</h2><span class="uw-note" id="uw-listen-preset">Six stems</span></div><button class="uw-primary" data-go="export">Export audio →</button></div>
+      <div class="uw-transport"><button disabled aria-label="Play unavailable in design preview">▶ Play</button><span>0:00 / 3:42</span><button id="uw-compare" aria-pressed="false">Compare original</button><span class="uw-note" id="uw-monitor">Listening to your mix</span></div>
+      <div id="uw-stems"></div>
+      <div class="uw-footer"><span class="uw-note">Mute a part to practise. Solo it to hear the details.</span><span class="uw-note">Proposed: mix saved with project</span></div>
+    </section>
+    <section data-panel="export" hidden>
+      <h2>Take your audio with you.</h2>
+      <p>Evening session</p>
+      <div class="uw-export">
+        <div class="uw-export-options">
+          <button class="uw-choice" data-export="stems" aria-pressed="true"><strong>Individual stems</strong><small>Original separated files, ready for your DAW. Mixer changes do not apply.</small></button>
+          <button class="uw-choice" data-export="mix" aria-pressed="false"><strong>Backing mix</strong><small>One WAV file using your mute, solo, volume, and pan settings.</small></button>
+        </div>
+        <div class="uw-summary">
+          <h3 id="uw-export-title">Choose stems</h3>
+          <div id="uw-checks" class="uw-checks"></div>
+          <p id="uw-export-detail">Selected stems are bundled in a ZIP. Original audio quality is preserved.</p>
+          <div id="uw-export-result" aria-live="polite"></div>
+          <div class="uw-status">Preview only — no files will be written.</div>
+        </div>
+      </div>
+      <div class="uw-footer"><button data-go="listen">← Back to mix</button><span class="uw-note">In the app: choose location → save → show saved file</span></div>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const root = document.getElementById('unweave-concept');
+      const presets = {2:['Vocals','Instrumental'],4:['Vocals','Drums','Bass','Other'],6:['Vocals','Drums','Bass','Guitar','Piano','Other']};
+      let preset = '6', exportMode = 'stems', comparing = false;
+      let stems = [];
+      const query = s => root.querySelector(s);
+      const all = s => root.querySelectorAll(s);
+      function view(name) {
+        all('[data-panel]').forEach(el => el.hidden = el.dataset.panel !== name);
+        all('[data-view]').forEach(el => el.setAttribute('aria-pressed',String(el.dataset.view === name)));
+        updateExport();
+      }
+      function updateExport() {
+        const mix = exportMode === 'mix';
+        query('#uw-checks').hidden = mix;
+        query('#uw-export-title').textContent = mix ? 'Your current mix' : 'Choose stems';
+        query('#uw-export-detail').textContent = mix ? 'Renders the mixer settings. Original-track comparison does not change your export.' : 'Selected stems are bundled in a ZIP. Original audio quality is preserved.';
+        const solo = stems.some(s => s.solo);
+        const audible = stems.filter(s => !s.muted && s.volume > 0 && (!solo || s.solo));
+        const selected = stems.filter(s => s.selected);
+        query('#uw-export-result').textContent = mix ? (audible.length ? `Included: ${audible.map(s => `${s.name} (${s.volume}%)`).join(', ')} → backing-mix.wav` : 'Your mix is silent. Unmute a stem or raise its volume before exporting.') : (selected.length ? `${selected.length} files → evening-session-stems.zip` : 'Select at least one stem.');
+      }
+      function renderStems() {
+        query('#uw-stems').replaceChildren();
+        query('#uw-checks').replaceChildren();
+        stems.forEach((stem,index) => {
+          const row = document.createElement('div'); row.className = 'uw-stem'; row.dataset.muted = String(stem.muted);
+          const name = document.createElement('strong'); name.textContent = stem.name; row.append(name);
+          const wave = document.createElement('div'); wave.className = 'uw-wave'; wave.setAttribute('aria-hidden','true');
+          for (let i=0;i<52;i++) { const bar = document.createElement('i'); bar.style.height = `${7+Math.abs(Math.sin(i*1.9+index)*Math.cos(i*.23+index))*34}px`; wave.append(bar); }
+          row.append(wave);
+          const controls = document.createElement('div'); controls.className = 'uw-mix-controls';
+          ['muted','solo'].forEach(key => { const button = document.createElement('button'); button.textContent = key === 'muted' ? 'Mute' : 'Solo'; button.setAttribute('aria-label',`${button.textContent} ${stem.name}`); button.setAttribute('aria-pressed',String(stem[key])); button.onclick = () => {stem[key]=!stem[key]; button.setAttribute('aria-pressed',String(stem[key])); row.dataset.muted=String(stem.muted); updateExport();}; controls.append(button); });
+          const label = document.createElement('label'); const value = document.createElement('span'); value.textContent = `${stem.volume}%`;
+          const range = document.createElement('input'); range.type='range'; range.min='0';range.max='100';range.value=String(stem.volume);range.setAttribute('aria-label',`${stem.name} volume`); range.oninput=()=>{stem.volume=Number(range.value);value.textContent=`${stem.volume}%`;updateExport();};label.append(range,value);controls.append(label);row.append(controls);query('#uw-stems').append(row);
+          const checkLabel=document.createElement('label');const check=document.createElement('input');check.type='checkbox';check.checked=stem.selected;check.onchange=()=>{stem.selected=check.checked;updateExport();};checkLabel.append(check,document.createTextNode(` ${stem.name}`));query('#uw-checks').append(checkLabel);
+        });
+      }
+      function choosePreset(value) {
+        preset=value;stems=presets[value].map(name=>({name,muted:false,solo:false,volume:100,selected:true}));
+        all('[data-preset]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.preset===value)));
+        query('#uw-output').textContent=`${value} output stems · processed on your computer`;
+        query('#uw-listen-preset').textContent=value==='2'?'Vocals + instrumental':`${value} stems`;
+        renderStems();updateExport();
+      }
+      all('[data-view]').forEach(el=>el.onclick=()=>view(el.dataset.view));
+      all('[data-go]').forEach(el=>el.onclick=()=>view(el.dataset.go));
+      all('[data-preset]').forEach(el=>el.onclick=()=>choosePreset(el.dataset.preset));
+      all('[data-export]').forEach(el=>el.onclick=()=>{exportMode=el.dataset.export;all('[data-export]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.export===exportMode)));updateExport();});
+      query('#uw-next').onclick=()=>view('listen');
+      query('#uw-compare').onclick=()=>{comparing=!comparing;query('#uw-compare').setAttribute('aria-pressed',String(comparing));query('#uw-monitor').textContent=comparing?'Listening to original · mix kept':'Listening to your mix';};
+      choosePreset(preset);
+      const design={spacing:20,defaultPreset:'6'};
+      if(globalThis.Tweak){const tweaks=new globalThis.Tweak({container:root,onChange:()=>{root.style.setProperty('--uw-row',`${design.spacing}px`);if(design.defaultPreset!==preset)choosePreset(design.defaultPreset);}});tweaks.addSlider(design,'spacing',{label:'Stem row spacing',min:10,max:28,unit:'px'});tweaks.addSelect(design,'defaultPreset',{label:'Default separation',options:[{label:'Vocals + instrumental',value:'2'},{label:'Four stems',value:'4'},{label:'Six stems',value:'6'}]});}
+    })();
+  </script>
+</div>
