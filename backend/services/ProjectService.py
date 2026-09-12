@@ -29,7 +29,7 @@ class ProjectService:
         self._repair_state: Dict[str, Dict[str, Any]] = {}
         # Keep durable state transitions and live ownership atomic to recovery polls.
         self._active_jobs_lock = threading.RLock()
-        self._active_job_ids: set[str] = set()
+        self._active_job_owners: Dict[str, object] = {}
 
         os.makedirs(self.library_folder, exist_ok=True)
         self.refresh_history()
@@ -223,25 +223,35 @@ class ProjectService:
                 return self._attach_recovery_decision(snapshot)
             return None
 
-    def mark_processing_job_active(self, job_id: str) -> None:
+    def mark_processing_job_active(self, job_id: str) -> object:
         with self._active_jobs_lock:
-            self._active_job_ids.add(job_id)
+            # Nested URL/separation scopes share an attempt; a retry gets a new token.
+            return self._active_job_owners.setdefault(job_id, object())
+
+    def get_processing_job_owner(self, job_id: str):
+        with self._active_jobs_lock:
+            return self._active_job_owners.get(job_id)
+
+    def owns_processing_job(self, job_id: str, owner: object) -> bool:
+        with self._active_jobs_lock:
+            return owner is not None and self._active_job_owners.get(job_id) is owner
 
     def processing_job_transition(self):
         """Coordinate recovery preparation and discard with live ownership changes."""
         return self._active_jobs_lock
 
-    def clear_processing_job_active(self, job_id: str) -> None:
+    def clear_processing_job_active(self, job_id: str, owner=None) -> None:
         with self._active_jobs_lock:
-            self._active_job_ids.discard(job_id)
+            if owner is None or self.owns_processing_job(job_id, owner):
+                self._active_job_owners.pop(job_id, None)
 
     def is_processing_job_active(self, job_id: str) -> bool:
         with self._active_jobs_lock:
-            return job_id in self._active_job_ids
+            return job_id in self._active_job_owners
 
     def get_active_job_ids(self) -> set[str]:
         with self._active_jobs_lock:
-            return set(self._active_job_ids)
+            return set(self._active_job_owners)
 
     def get_first_non_completed_batch(self, job_id: str) -> Optional[Dict[str, Any]]:
         if not self.processing_job_repository:

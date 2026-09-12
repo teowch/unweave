@@ -46,6 +46,7 @@ class AudioService:
                 "started_at": self._timestamp(),
             }
         )
+        owner = self.project_service.get_processing_job_owner(job_id)
         try:
             # Save the requested plan before network access so an interrupted
             # download still has enough information to rerun from its URL.
@@ -75,10 +76,10 @@ class AudioService:
             )
             return result
         except Exception:
-            self._finish_failed_job(job_id, sse_message_handler)
+            self._finish_failed_job(job_id, sse_message_handler, owner=owner)
             raise
         finally:
-            self.project_service.clear_processing_job_active(job_id)
+            self.project_service.clear_processing_job_active(job_id, owner)
 
     def _download_source_to_project(self, project_id, url, job_id, handler):
         """Complete the download step only once the source is safely in its project."""
@@ -92,8 +93,14 @@ class AudioService:
         self.update_processing_download_state(job_id, "completed", 100, handler)
         return filename, thumbnail, title
 
-    def _finish_failed_job(self, job_id, handler, *, recovering=False):
+    def _finish_failed_job(self, job_id, handler, *, recovering=False, owner=None):
         """Finalize once, even when a failure crosses nested execution scopes."""
+        with self.project_service.processing_job_transition():
+            if owner is not None and not self.project_service.owns_processing_job(job_id, owner):
+                return
+            self._set_failed_job_state(job_id, handler, recovering=recovering)
+
+    def _set_failed_job_state(self, job_id, handler, *, recovering=False):
         snapshot = self.project_service.get_processing_job_snapshot(job_id)
         job = snapshot["job"]
         if job["state"] in {"failed", "awaiting_recovery"}:
@@ -169,7 +176,7 @@ class AudioService:
                     "running",
                 )
 
-            self.project_service.mark_processing_job_active(job_id)
+            owner = self.project_service.mark_processing_job_active(job_id)
             if recovery_batches is None:
                 self.project_service.replace_processing_batches(
                     job_id,
@@ -271,18 +278,20 @@ class AudioService:
                     "completed",
                 )
             except Exception as exc:
-                self.project_service.update_processing_batch_state(
-                    job_id,
-                    batch_order,
-                    "failed",
-                    finished_at=self._timestamp(),
-                    error_message=str(exc),
-                    cleanup_required=True,
-                )
-                self._finish_failed_job(job_id, sse_message_handler)
+                with self.project_service.processing_job_transition():
+                    if self.project_service.owns_processing_job(job_id, owner):
+                        self.project_service.update_processing_batch_state(
+                            job_id,
+                            batch_order,
+                            "failed",
+                            finished_at=self._timestamp(),
+                            error_message=str(exc),
+                            cleanup_required=True,
+                        )
+                        self._finish_failed_job(job_id, sse_message_handler, owner=owner)
                 raise
             finally:
-                self.project_service.clear_processing_job_active(job_id)
+                self.project_service.clear_processing_job_active(job_id, owner)
 
         snapshot = self.project_service.get_sqlite_project_snapshot(project_id)
 
@@ -557,6 +566,7 @@ class AudioService:
 
     def execute_recovery(self, job_id, sse_message_handler):
         """Execute the prepared batches; called by the recovery route's worker."""
+        owner = self.project_service.get_processing_job_owner(job_id)
         snapshot = self.project_service.get_processing_job_snapshot(job_id)
         job = snapshot["job"]
         project_id = job["project_id"]
@@ -578,16 +588,19 @@ class AudioService:
             )
         except Exception as exc:
             logger.exception("Recovery execution failed for %s", job_id)
-            unfinished = self.project_service.get_first_non_completed_batch(job_id)
-            if unfinished and unfinished["state"] != "failed":
-                self.project_service.update_processing_batch_state(
-                    job_id, unfinished["batch_order"], "failed", error_message=str(exc),
-                    cleanup_required=True,
-                )
-            self._finish_failed_job(job_id, sse_message_handler, recovering=True)
+            with self.project_service.processing_job_transition():
+                if self.project_service.owns_processing_job(job_id, owner):
+                    unfinished = self.project_service.get_first_non_completed_batch(job_id)
+                    if unfinished and unfinished["state"] != "failed":
+                        self.project_service.update_processing_batch_state(
+                            job_id, unfinished["batch_order"], "failed", error_message=str(exc),
+                            cleanup_required=True,
+                        )
+                    self._finish_failed_job(job_id, sse_message_handler, recovering=True, owner=owner)
             sse_message_handler.send_error(str(exc))
         finally:
-            self.project_service.clear_processing_job_active(job_id)
+            if owner is not None:
+                self.project_service.clear_processing_job_active(job_id, owner)
 
     def _remove_recovery_outputs(self, project_path, batches):
         root = Path(project_path).resolve()

@@ -2,6 +2,7 @@ from .ProjectService import ProjectService
 from .AudioService import AudioService
 from .FileService import FileService
 from .SSEManager import SSEManager
+from .ProcessingAdmission import ProcessingAdmission
 from persistence import Database
 from persistence.project_repository import ProjectRepository
 from persistence.processing_job_repository import ProcessingJobRepository
@@ -16,6 +17,7 @@ UPLOAD_FOLDER = os.path.abspath(os.environ.get('UPLOAD_PATH', os.path.join(BASE_
 
 # Initialize Services
 sse_manager = SSEManager()
+processing_admission = ProcessingAdmission()
 database = Database(LIBRARY_FOLDER)
 database.bootstrap()
 project_repository = ProjectRepository(database)

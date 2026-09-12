@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify, request
-from services.container import audio_service, project_service, file_service, sse_manager
+from services.container import audio_service, project_service, file_service, sse_manager, processing_admission
 from services.SSEMessageHandler import SSEMessageHandler
 from modules import MODULE_REGISTRY, validate_modules, get_modules_for_api
 from services.SSEManager import useSSEManager
@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 from werkzeug.utils import secure_filename
 import os
 import threading
+from functools import wraps
+from uuid import uuid4
 from datetime import datetime
 from utils.sanitize import get_ascii_prefix, sanitize_filename
 
@@ -23,6 +25,23 @@ def is_valid_url(url: str) -> bool:
 audio_bp = Blueprint('audio', __name__)
 
 WORKFLOW_MAP = MODULE_REGISTRY
+
+
+def _exclusive_processing(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        lease = processing_admission.acquire()
+        if lease is None:
+            return _get_active_job_conflict() or (jsonify({
+                'error': 'Processing is already starting or finishing. Please retry shortly.',
+                'code': 'job_already_active',
+                'active_job': None,
+            }), 409)
+        try:
+            return view(*args, processing_lease=lease, **kwargs)
+        finally:
+            lease.close()
+    return wrapped
 
 
 def _get_active_job_conflict():
@@ -51,7 +70,8 @@ def get_active_processing():
 
 
 @audio_bp.route('/processing/<job_id>/recover', methods=['POST'])
-def recover_processing(job_id):
+@_exclusive_processing
+def recover_processing(job_id, processing_lease):
     data = request.get_json(silent=True) or {}
     recovery_mode = data.get("recoveryMode")
     if recovery_mode not in {"safe_resume", "rerun_from_source"}:
@@ -65,18 +85,25 @@ def recover_processing(job_id):
         project_id = snapshot["job"]["project_id"]
         sse_manager.create(project_id)
         handler = SSEMessageHandler(project_id, sse_manager)
+        worker_lease = processing_lease.fork()
 
         def run_recovery():
             try:
                 audio_service.execute_recovery(job_id, handler)
             finally:
-                sse_manager.close(project_id)
+                try:
+                    sse_manager.close(project_id)
+                finally:
+                    worker_lease.close()
 
         try:
             threading.Thread(target=run_recovery, name=f"recovery-{job_id}", daemon=True).start()
         except Exception:
-            project_service.update_processing_job_state(job_id, "awaiting_recovery")
-            sse_manager.close(project_id)
+            try:
+                project_service.update_processing_job_state(job_id, "awaiting_recovery")
+                sse_manager.close(project_id)
+            finally:
+                worker_lease.close()
             raise
 
         sse_manager.publish(
@@ -103,7 +130,8 @@ def recover_processing(job_id):
 
 
 @audio_bp.route('/processing/<job_id>/discard', methods=['POST'])
-def discard_processing(job_id):
+@_exclusive_processing
+def discard_processing(job_id, processing_lease):
     snapshot = project_service.get_processing_job_snapshot(job_id)
     if not snapshot:
         return jsonify({'error': 'Processing job not found'}), 404
@@ -145,7 +173,8 @@ def acknowledge_processing_completion(job_id):
     return jsonify(snapshot), 200
 
 @audio_bp.route('/process', methods=['POST'])
-def process_audio():
+@_exclusive_processing
+def process_audio(processing_lease):
     active_job_conflict = _get_active_job_conflict()
     if active_job_conflict:
         return active_job_conflict
@@ -181,7 +210,7 @@ def process_audio():
         original_display_name = os.path.splitext(file.filename)[0]
         filename_no_ext = os.path.splitext(filename)[0]
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        project_id = f"{timestamp}_{get_ascii_prefix(filename_no_ext)}"
+        project_id = f"{timestamp}_{get_ascii_prefix(filename_no_ext)}_{uuid4().hex[:12]}"
 
         output_folder = project_service.create_project_folder(project_id)
         original_path = os.path.join(output_folder, filename)
@@ -199,7 +228,8 @@ def process_audio():
             return jsonify({'error': str(e)}), 500
 
 @audio_bp.route('/process-url', methods=['POST'])
-def process_url():
+@_exclusive_processing
+def process_url(processing_lease):
     active_job_conflict = _get_active_job_conflict()
     if active_job_conflict:
         return active_job_conflict
@@ -229,7 +259,7 @@ def process_url():
         with useSSEManager(sse_manager, temp_project_id) as (_sse_manager, state):
             sse_message_handler = SSEMessageHandler(temp_project_id, _sse_manager)
             timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-            project_id = f"{timestamp}_{get_ascii_prefix(temp_project_id)}"
+            project_id = f"{timestamp}_{get_ascii_prefix(temp_project_id)}_{uuid4().hex[:12]}"
             state["job_id"] = project_id
             sse_message_handler.set_project_id(project_id)
             result = audio_service.process_url(project_id, url, modules_to_run, sse_message_handler)
@@ -241,7 +271,8 @@ def process_url():
         return jsonify({'error': str(e)}), 500
 
 @audio_bp.route('/project/<project_id>/run-modules', methods=['POST'])
-def run_additional_modules(project_id):
+@_exclusive_processing
+def run_additional_modules(project_id, processing_lease):
     active_job_conflict = _get_active_job_conflict()
     if active_job_conflict:
         return active_job_conflict

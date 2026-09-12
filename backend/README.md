@@ -106,18 +106,24 @@ Optional environment variables:
 - The backend now reads project state from the current service layer instead of relying on ad hoc folder scans alone.
 - Consistency repair is triggered on concrete missing tracked files, returning a `409` with `consistency_checking` metadata when applicable.
 
-## Follow-up: simultaneous submissions
+## Processing concurrency
 
-The SQLite unique-active-job constraint prevents two submissions from becoming
-active together. Request admission still checks for conflicts before creating
-the project folder and job, so a simultaneous losing request can return HTTP
-500 and leave an empty project folder. A future change should make admission
-atomic, return HTTP 409 for that conflict, and clean up only the losing request's
-newly created folder. Cover both URL and file submissions with a concurrent test.
+Processing routes reserve admission before creating folders or SSE channels.
+Concurrent file/URL submissions, additional modules, recovery, and discard return
+HTTP 409 while another operation is starting, running, or finishing cleanup.
+Recovery shares the reservation between its HTTP response and worker, releasing
+it only after both finish. Project IDs include a random suffix so same-second
+uploads cannot reuse an earlier project folder.
 
-Worker ownership also needs a generation token: a rapid retry after a failure
-can register a new worker before the old worker's final cleanup clears the same
-job ID. The old worker must only be allowed to release its own registration.
+Each live processing attempt also has an ownership token. Nested failure handlers
+and final cleanup only modify or release their own attempt; they cannot overwrite
+or unregister a newer retry of the same persisted job.
+SSE retries likewise receive a fresh channel; a delayed subscriber from an older
+attempt cannot remove the replacement channel when its stream closes.
+
+Admission and ownership are process-local, matching the desktop application's
+single backend process. SQLite's unique-active-job constraint remains the durable
+backstop. Multiple backend worker processes would require shared admission.
 
 ## Related Docs
 

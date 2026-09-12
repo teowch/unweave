@@ -7,26 +7,35 @@ import time
 from typing import Dict, Generator, Optional
 from contextlib import contextmanager
 
+
+class _Channel(queue.Queue):
+    def __init__(self):
+        super().__init__()
+        self.closed = False
+
+
 class SSEManager:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._channels: Dict[str, "queue.Queue[Optional[dict]]"] = {}
+        self._channels: Dict[str, _Channel] = {}
 
     def create(self, job_id: str) -> None:
         with self._lock:
-            if job_id not in self._channels:
-                self._channels[job_id] = queue.Queue()
+            current = self._channels.get(job_id)
+            if current is None or current.closed:
+                self._channels[job_id] = _Channel()
 
     def publish(self, job_id: str, event: str, data: dict) -> None:
         with self._lock:
             q = self._channels.get(job_id)
-            if q:
+            if q and not q.closed:
                 q.put({"event": event, "data": data})
 
     def close(self, job_id: str) -> None:
         with self._lock:
             q = self._channels.get(job_id)
-            if q:
+            if q and not q.closed:
+                q.closed = True
                 q.put(None)  # sentinel to stop generator
 
     def subscribe(self, job_id: str, heartbeat_seconds: int = 15) -> Generator[str, None, None]:
@@ -49,7 +58,9 @@ class SSEManager:
             if msg is None:
                 # cleanup at end
                 with self._lock:
-                    self._channels.pop(job_id, None)
+                    # A retry may already own a replacement channel for this ID.
+                    if self._channels.get(job_id) is q:
+                        self._channels.pop(job_id, None)
                 yield self._format("done", {"message": "closed"})
                 return
 
