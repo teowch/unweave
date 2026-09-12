@@ -9,8 +9,9 @@ const backendPort = process.env.E2E_BACKEND_PORT || '15000';
 const frontendPort = process.env.E2E_FRONTEND_PORT || '15173';
 const backendUrl = `http://127.0.0.1:${backendPort}`;
 const frontendUrl = `http://localhost:${frontendPort}`;
-const stemNames = ['vocals_htdemucs.vocal.flac', 'drums_htdemucs.drums.flac',
-  'bass_htdemucs.bass.flac', 'other_htdemucs.other.flac'];
+const stemNames = ['vocals_htdemucs_6s.vocal.flac', 'drums_htdemucs_6s.drums.flac',
+  'bass_htdemucs_6s.bass.flac', 'other_htdemucs_6s.other.flac',
+  'guitar_htdemucs_6s.guitar.flac', 'piano_htdemucs_6s.piano.flac'];
 
 const { makeAudio } = require('./support/audio.cjs');
 
@@ -113,7 +114,7 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
       await expect(toggle).toHaveClass(/expanded/);
       await expect(name).toBeVisible();
     }
-    const bass = page.locator('.stem-browser-item').filter({ hasText: 'bass_htdemucs.bass' });
+    const bass = page.locator('.stem-browser-item').filter({ hasText: 'bass_htdemucs_6s.bass' });
     await bass.getByTitle('Add to Player', { exact: true }).click();
     await expect(page.locator('.waveform-container:visible')).toHaveCount(1);
     await expect(page.getByText('Loading Waveform...', { exact: true })).toHaveCount(0);
@@ -156,12 +157,63 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
       await launch();
     });
 
-    await test.step('upload audio and run real four-stem separation', async () => {
+    await test.step('import options recover from load failures and presets replace custom selections', async () => {
+      const modulePayload = await (await request.get(`${backendUrl}/api/modules`)).json();
+      let catalogMode = 'error';
+      await page.route('**/api/modules', route => {
+        if (catalogMode === 'error') return route.fulfill({ status: 503, json: { error: 'Test catalog failure' } });
+        const modules = catalogMode === 'empty' ? [] : catalogMode === 'missing'
+          ? modulePayload.modules.filter(module => module.id !== 'htdemucs_6s') : modulePayload.modules;
+        return route.fulfill({ json: { ...modulePayload, modules } });
+      });
+      await page.getByRole('link', { name: 'Split New Track' }).click();
+      await page.reload();
+      await expect(page.getByText('Could not load separation options.', { exact: false })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Process Track', exact: true })).toBeDisabled();
+      catalogMode = 'empty';
+      await page.getByRole('button', { name: 'Retry options' }).click();
+      await expect(page.getByText('No separation options are available.', { exact: false })).toBeVisible();
+      catalogMode = 'missing';
+      await page.getByRole('button', { name: 'Retry options' }).click();
+      await expect(page.getByRole('button', { name: 'Six stems', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Process Track', exact: true })).toBeDisabled();
+      await page.getByRole('button', { name: 'Four stems', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Four stems', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await page.unroute('**/api/modules');
+      await page.reload();
+      await expect(page.getByRole('button', { name: 'Six stems', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await page.getByText('Advanced separation', { exact: true }).click();
+      const lead = page.getByRole('checkbox', { name: 'Separates lead vocals from backing vocals', exact: true });
+      const vocals = page.getByRole('checkbox', { name: 'Separates vocals from instrumentals', exact: true });
+      await lead.check();
+      await expect(vocals).toBeChecked();
+      await expect(page.getByText('Custom selection', { exact: false })).toBeVisible();
+      await vocals.uncheck();
+      await expect(lead).not.toBeChecked();
+      await page.getByRole('button', { name: 'Vocals + instrumental', exact: true }).click();
+      await expect(vocals).toBeChecked();
+      await page.getByRole('button', { name: 'Six stems', exact: true }).click();
+      await expect(vocals).not.toBeChecked();
+      await expect(page.locator('input[type=checkbox]:checked')).toHaveCount(1);
+      await page.getByText('Advanced separation', { exact: true }).click();
+      await page.getByRole('button', { name: 'Song URL', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Song URL' }).fill('not-a-url');
+      await page.getByRole('button', { name: 'Process Track', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('Enter a complete audio or video URL');
+      await page.getByRole('button', { name: 'File Upload', exact: true }).click();
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.webContents.getURL().startsWith('devtools:')).setSize(900, 600));
+      await page.screenshot({ path: info.outputPath('import-900x600.png'), fullPage: true });
+      await page.getByRole('button', { name: 'Process Track', exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath('import-900x600-options.png'), fullPage: true });
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.webContents.getURL().startsWith('devtools:')).setSize(1400, 900));
+      await page.getByRole('heading', { name: 'Add a song', exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath('import-1400x900.png'), fullPage: true });
+    });
+
+    await test.step('upload audio with the default six-stem preset', async () => {
       await page.getByRole('link', { name: 'Split New Track' }).click();
       await page.locator('input[type=file]').setInputFiles(fixture);
-      await expect(page.getByRole('checkbox')).toHaveCount(6);
-      for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.uncheck();
-      await page.getByRole('checkbox', { name: 'Separates audio into 4 stems (vocals, drums, bass, other)', exact: true }).check();
+      await expect(page.getByRole('button', { name: 'Six stems', exact: true })).toHaveAttribute('aria-pressed', 'true');
       let response;
       page.on('response', value => {
         if (value.request().method() === 'POST' && value.url().endsWith('/api/process')) response = value;
@@ -185,6 +237,7 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
     expect(history).toHaveLength(1);
     const project = history[0];
     expect(project.stems).toEqual(expect.arrayContaining(stemNames));
+    expect(project.stems).toHaveLength(6);
     for (const stem of stemNames) {
       expect((await fs.stat(path.join(library, project.id, stem))).size).toBeGreaterThan(0);
     }

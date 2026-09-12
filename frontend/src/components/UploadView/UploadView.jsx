@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getModules, processFile, processUrl } from '../../services/api';
+import { DEFAULT_PRESET, SEPARATION_PRESETS, resolveModules, toggleModuleSelection, validateAudioSource } from '../../services/moduleSelection';
 import ProgressBar from '../common/ProgressBar';
 import './UploadView.css';
 
@@ -27,63 +28,59 @@ const UploadView = ({
     const [modules, setModules] = useState([]);
     const [selectedModules, setSelectedModules] = useState(new Set());
 
+    const [preset, setPreset] = useState(DEFAULT_PRESET);
+    const [modulesLoading, setModulesLoading] = useState(true);
+    const [modulesError, setModulesError] = useState(null);
+    const [loadAttempt, setLoadAttempt] = useState(0);
+    const submittingRef = useRef(false);
+    const controlsLocked = isInteractionLocked || isLoading;
+
     useEffect(() => {
+        let cancelled = false;
         const fetchModules = async () => {
             try {
                 const data = await getModules();
-                setModules(data.modules || []);
-                const allModuleIds = (data.modules || []).map((module) => module.id);
-                setSelectedModules(new Set(allModuleIds));
-            } catch (err) {
-                console.error('Failed to fetch modules:', err);
+                if (cancelled) return;
+                const available = Array.isArray(data.modules) ? data.modules : [];
+                setModules(available);
+                setSelectedModules(new Set(resolveModules([DEFAULT_PRESET], available) || []));
+                setPreset(DEFAULT_PRESET);
+                setModulesError(available.length ? null : 'No separation options are available. Retry loading them.');
+            } catch {
+                if (!cancelled) setModulesError('Could not load separation options. Check the backend connection and retry.');
+            } finally {
+                if (!cancelled) setModulesLoading(false);
             }
         };
-
         fetchModules();
-    }, []);
+        return () => { cancelled = true; };
+    }, [loadAttempt]);
 
-    const getChildren = (moduleId) => {
-        return modules.filter((module) => module.dependsOn === moduleId).map((module) => module.id);
+    const retryModules = () => {
+        setModulesLoading(true);
+        setModulesError(null);
+        setLoadAttempt(attempt => attempt + 1);
     };
 
-    const getAllDescendants = (moduleId) => {
-        const children = getChildren(moduleId);
-        const descendants = [...children];
-        children.forEach((childId) => {
-            descendants.push(...getAllDescendants(childId));
-        });
-        return descendants;
-    };
-
-    const getAllAncestors = (moduleId) => {
-        const module = modules.find((item) => item.id === moduleId);
-        if (!module || !module.dependsOn) return [];
-        const ancestors = [module.dependsOn];
-        ancestors.push(...getAllAncestors(module.dependsOn));
-        return ancestors;
+    const choosePreset = (id) => {
+        const selection = resolveModules([id], modules);
+        if (controlsLocked || !selection) return;
+        setSelectedModules(new Set(selection));
+        setPreset(id);
+        setError(null);
     };
 
     const handleModuleToggle = (moduleId) => {
-        setSelectedModules((previous) => {
-            const nextSelected = new Set(previous);
-
-            if (nextSelected.has(moduleId)) {
-                nextSelected.delete(moduleId);
-                const descendants = getAllDescendants(moduleId);
-                descendants.forEach((id) => nextSelected.delete(id));
-            } else {
-                nextSelected.add(moduleId);
-                const ancestors = getAllAncestors(moduleId);
-                ancestors.forEach((id) => nextSelected.add(id));
-            }
-
-            return nextSelected;
-        });
+        if (controlsLocked) return;
+        setPreset('custom');
+        setSelectedModules(previous => new Set(toggleModuleSelection(previous, moduleId, modules)));
+        setError(null);
     };
 
     const handleDrag = (event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (controlsLocked) return;
         if (event.type === 'dragenter' || event.type === 'dragover') {
             setDragActive(true);
         } else if (event.type === 'dragleave') {
@@ -95,52 +92,44 @@ const UploadView = ({
         event.preventDefault();
         event.stopPropagation();
         setDragActive(false);
+        if (controlsLocked) return;
         if (event.dataTransfer.files && event.dataTransfer.files[0]) {
+            setError(null);
             setFile(event.dataTransfer.files[0]);
             setMode('file');
         }
     };
 
     const handleUpload = async () => {
-        if (isInteractionLocked) {
+        if (controlsLocked || submittingRef.current || modulesLoading || modulesError) {
             return;
         }
 
+        const sourceError = validateAudioSource(mode, file, url);
+        if (sourceError) {
+            setError(sourceError);
+            return;
+        }
+        submittingRef.current = true;
         setIsLoading(true);
         setError(null);
 
         try {
-            const modulesArray = Array.from(selectedModules);
-            if (modulesArray.length === 0) {
+            const modulesArray = resolveModules(selectedModules, modules);
+            if (!modulesArray || modulesArray.length === 0) {
                 setError('Please select at least one processing module');
-                setIsLoading(false);
                 return;
             }
 
             const tempProjectId = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
 
+            if (onProcessingStarted) {
+                await onProcessingStarted(tempProjectId);
+            }
             if (mode === 'file') {
-                if (!file) {
-                    setIsLoading(false);
-                    return;
-                }
-
-                if (onProcessingStarted) {
-                    await onProcessingStarted(tempProjectId);
-                }
-
                 await processFile(file, modulesArray, tempProjectId);
             } else {
-                if (!url) {
-                    setIsLoading(false);
-                    return;
-                }
-
-                if (onProcessingStarted) {
-                    await onProcessingStarted(tempProjectId);
-                }
-
-                await processUrl(url, modulesArray, tempProjectId);
+                await processUrl(url.trim(), modulesArray, tempProjectId);
             }
 
             if (onUploadSuccess) {
@@ -160,6 +149,7 @@ const UploadView = ({
                 onProcessingReset();
             }
         } finally {
+            submittingRef.current = false;
             setIsLoading(false);
         }
     };
@@ -181,6 +171,7 @@ const UploadView = ({
                     <input
                         type="checkbox"
                         checked={isChecked}
+                        disabled={controlsLocked || !resolveModules([module.id], modules)}
                         onChange={() => handleModuleToggle(module.id)}
                     />
                     <span>{module.description}</span>
@@ -205,7 +196,7 @@ const UploadView = ({
                         <header className="processing-header">
                             <div className="processing-badge">{visibleJob.isFinished ? 'Finished' : 'Current Processing'}</div>
                             <h2>{`Processing ${visibleJob.projectName}`}</h2>
-                            <p className="subtitle">Live progress is synced from the backend snapshot.</p>
+                            <p className="subtitle">Your completed steps are saved as separation progresses.</p>
                             <p className="processing-summary">{`${visibleJob.overallProgress}% overall`}</p>
                             <p className="processing-current-step">{`${currentStepLabel} - ${currentStepProgress}%`}</p>
                         </header>
@@ -230,8 +221,8 @@ const UploadView = ({
                 ) : (
                     <>
                         <header>
-                            <h2>Start New Project</h2>
-                            <p className="subtitle">Upload an audio file or paste a YouTube link to split stems.</p>
+                            <h2>Add a song</h2>
+                            <p className="subtitle">Separate a song to practise a part or use its stems in a remix.</p>
                             {isInteractionLocked ? <p className="subtitle">Resolve the interrupted recovery prompt before starting a new project.</p> : null}
                         </header>
 
@@ -239,17 +230,17 @@ const UploadView = ({
                             <div className="mode-switcher">
                                 <button
                                     className={`switcher-btn ${mode === 'file' ? 'active' : ''}`}
-                                    onClick={() => setMode('file')}
-                                    disabled={isInteractionLocked}
+                                    onClick={() => { setMode('file'); setError(null); }}
+                                    disabled={controlsLocked}
                                 >
                                     File Upload
                                 </button>
                                 <button
                                     className={`switcher-btn ${mode === 'url' ? 'active' : ''}`}
-                                    onClick={() => setMode('url')}
-                                    disabled={isInteractionLocked}
+                                    onClick={() => { setMode('url'); setError(null); }}
+                                    disabled={controlsLocked}
                                 >
-                                    YouTube URL
+                                    Song URL
                                 </button>
                             </div>
 
@@ -264,10 +255,11 @@ const UploadView = ({
                                     <input
                                         type="file"
                                         accept=".mp3,.wav,.ogg,.flac"
-                                        onChange={(event) => setFile(event.target.files[0])}
-                                        disabled={isInteractionLocked}
+                                        onChange={(event) => { setFile(event.target.files[0]); setError(null); }}
+                                        disabled={controlsLocked}
                                         id="file-input"
                                         className="hidden-input"
+                                        aria-label="Audio file"
                                         key={file?.name || 'file-input'}
                                     />
                                     <label htmlFor="file-input">
@@ -289,40 +281,74 @@ const UploadView = ({
                             ) : (
                                 <div className="url-section">
                                     <input
-                                        type="text"
-                                        placeholder="Paste Youtube Link here..."
+                                        type="url"
+                                        aria-label="Song URL"
+                                        placeholder="Paste an audio or video URL..."
                                         value={url}
-                                        onChange={(event) => setUrl(event.target.value)}
-                                        disabled={isInteractionLocked}
+                                        onChange={(event) => { setUrl(event.target.value); setError(null); }}
+                                        disabled={controlsLocked}
                                         className="styled-input"
                                     />
                                 </div>
                             )}
                         </div>
 
-                        <div className="processing-options">
-                            <h3>Processing Options</h3>
-                            <div className="modules-list">
-                                {Object.entries(modulesByCategory).map(([category, categoryModules]) => (
-                                    <div key={category} className="module-category">
-                                        <h4 className="module-category-title">{category}</h4>
-                                        {categoryModules
-                                            .filter((module) => !module.dependsOn)
-                                            .map((module) => renderModuleCheckbox(module))}
+                        <section className="processing-options" aria-label="Separation options" aria-busy={modulesLoading}>
+                            <h3>What would you like to separate?</h3>
+                            {modulesLoading ? <p role="status">Loading separation options...</p> : modulesError ? (
+                                <div role="alert">
+                                    <p>{modulesError}</p>
+                                    <button className="btn btn-secondary" onClick={retryModules} disabled={controlsLocked}>Retry options</button>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="separation-presets">
+                                        {SEPARATION_PRESETS.map(option => {
+                                            const available = Boolean(resolveModules([option.id], modules));
+                                            return (
+                                                <button key={option.id} className="separation-preset"
+                                                    aria-pressed={preset === option.id} aria-label={option.label}
+                                                    disabled={controlsLocked || !available} onClick={() => choosePreset(option.id)}>
+                                                    <strong>{option.label}{option.id === DEFAULT_PRESET ? <span className="preset-default">Default</span> : null}</strong>
+                                                    <span>{option.description}</span>
+                                                    {!available ? <span>Unavailable</span> : null}
+                                                </button>
+                                            );
+                                        })}
                                     </div>
-                                ))}
-                            </div>
-                        </div>
+                                    <p className="selection-summary" role="status">
+                                        {preset === 'custom' ? 'Custom selection' : SEPARATION_PRESETS.find(option => option.id === preset)?.label}
+                                        {selectedModules.size
+                                            ? (preset === 'custom' ? ` - ${selectedModules.size} modules selected` : ' - processed on your computer')
+                                            : ' - Choose an available option to continue'}
+                                    </p>
+                                    <details className="advanced-separation">
+                                        <summary>Advanced separation</summary>
+                                        <p>Choose individual modules. Required steps are selected automatically. Choosing a preset replaces this selection.</p>
+                                        <div className="modules-list">
+                                            {Object.entries(modulesByCategory).map(([category, categoryModules]) => (
+                                                <div key={category} className="module-category">
+                                                    <h4 className="module-category-title">{category}</h4>
+                                                    {categoryModules
+                                                        .filter(module => !module.dependsOn || !modules.some(parent => parent.id === module.dependsOn))
+                                                        .map(module => renderModuleCheckbox(module))}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </details>
+                                </>
+                            )}
+                        </section>
                     </>
                 )}
 
-                {visibleError ? <div className="error-banner">{visibleError}</div> : null}
+                {visibleError ? <div className="error-banner" role="alert">{visibleError}</div> : null}
 
                 {!isSnapshotMode ? (
                     <div className="actions">
                         <button
                             onClick={handleUpload}
-                            disabled={isInteractionLocked || (mode === 'file' && !file) || (mode === 'url' && !url) || isLoading}
+                            disabled={controlsLocked || modulesLoading || Boolean(modulesError) || !selectedModules.size || (mode === 'file' && !file) || (mode === 'url' && !url.trim())}
                             className="btn btn-primary btn-large"
                         >
                             {isLoading ? (

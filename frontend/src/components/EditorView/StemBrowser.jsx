@@ -1,3 +1,4 @@
+import { toggleModuleSelection } from '../../services/moduleSelection';
 import React, { useState, useEffect, useRef } from 'react';
 import { getModules, runModules } from '../../services/api';
 import { createSSEConnection } from '../../services/sse';
@@ -204,7 +205,6 @@ const StemBrowser = ({
     // Helpers
     const isInPlayer = (stem) => activeStemIds.includes(stem);
     const isHidden = (stem) => hiddenStems.includes(stem);
-    const isModuleExecuted = (moduleId) => executedModules.includes(moduleId);
 
     // Actions
     const hideStem = (stem) => {
@@ -215,47 +215,8 @@ const StemBrowser = ({
         setHiddenStems(prev => prev.filter(s => s !== stem));
     };
 
-    const getChildren = (moduleId) => {
-        return modules.filter(m => m.dependsOn === moduleId).map(m => m.id);
-    };
-
-    const getAllDescendants = (moduleId) => {
-        const children = getChildren(moduleId);
-        const descendants = [...children];
-        children.forEach(childId => {
-            descendants.push(...getAllDescendants(childId));
-        });
-        return descendants;
-    };
-
-    const getAllAncestors = (moduleId) => {
-        const module = modules.find(m => m.id === moduleId);
-        if (!module || !module.dependsOn) return [];
-        // Only include ancestors that haven't been executed yet
-        const ancestors = [];
-        if (!isModuleExecuted(module.dependsOn)) {
-            ancestors.push(module.dependsOn);
-            ancestors.push(...getAllAncestors(module.dependsOn));
-        }
-        return ancestors;
-    };
-
     const toggleModule = (moduleId) => {
-        setSelectedModules(prev => {
-            const newSelected = [...prev];
-
-            if (newSelected.includes(moduleId)) {
-                // Unchecking: remove this module and all descendants
-                const toRemove = [moduleId, ...getAllDescendants(moduleId)];
-                return newSelected.filter(id => !toRemove.includes(id));
-            } else {
-                // Checking: add this module and all unexecuted ancestors
-                const toAdd = [moduleId, ...getAllAncestors(moduleId)];
-                // Filter out duplicates
-                const uniqueToAdd = toAdd.filter(id => !newSelected.includes(id));
-                return [...newSelected, ...uniqueToAdd];
-            }
-        });
+        setSelectedModules(previous => toggleModuleSelection(previous, moduleId, modules, executedModules));
     };
 
     // Initialize module progress for selected modules

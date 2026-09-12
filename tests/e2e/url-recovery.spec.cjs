@@ -38,8 +38,9 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
           }
         });
         await page.getByRole('link', { name: 'Split New Track' }).click();
-        await page.getByRole('button', { name: 'YouTube URL', exact: true }).click();
-        await page.getByPlaceholder('Paste Youtube Link here...').fill(sourceUrl);
+        await page.getByRole('button', { name: 'Song URL', exact: true }).click();
+        await page.getByRole('textbox', { name: 'Song URL' }).fill(sourceUrl);
+        await page.getByText('Advanced separation', { exact: true }).click();
         await expect(page.getByRole('checkbox')).toHaveCount(6);
         for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.uncheck();
         // Selection order ensures a completed prefix exists before interruption.

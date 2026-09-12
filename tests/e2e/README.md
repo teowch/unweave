@@ -26,8 +26,8 @@ for example Xvfb).
 
 One test starts the real Flask API, Vite renderer, and Electron application. It
 generates a four-second stereo WAV, uploads it through the UI, selects the
-`htdemucs_4s` module, and runs real inference. It reads `/api/active` while the
-job runs to exercise the recovery/hydration regression, checks the four expected
+default `htdemucs_6s` preset, and runs real inference. It reads `/api/active` while the
+job runs to exercise the recovery/hydration regression, checks the six expected
 stem files, opens the editor, loads a waveform, and exercises playback, mute,
 and the Hide context-menu action (including its locked state).
 It then restarts both Flask and Electron and verifies the project persists and
@@ -35,7 +35,11 @@ can still be opened and played. Finally it seeds an interrupted job in the test
 database, clicks Rerun From Source in the actual recovery dialog, and verifies
 real inference completes and playback still works. Uncaught renderer errors fail the test.
 
-There are no mocked API responses or separation outputs. The synthetic tone
+Before processing, the smoke test temporarily mocks only the module catalog to
+verify load failure, retry, an empty catalog, and a missing default preset. It
+then restores the real endpoint, checks preset/Custom dependency selection and
+invalid URL feedback, and captures import screenshots at 900×600 and 1400×900.
+Processing, separation outputs, playback, and recovery are not mocked. The synthetic tone
 checks pipeline integration, not perceptual separation quality. The test allows
 15 minutes for processing and 20 minutes overall; the first run may download
 model weights. Existing model caches are reused, so this is not a guaranteed
