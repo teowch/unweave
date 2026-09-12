@@ -7,6 +7,7 @@ import json
 from urllib.parse import urlparse
 from werkzeug.utils import secure_filename
 import os
+import threading
 from datetime import datetime
 from utils.sanitize import get_ascii_prefix, sanitize_filename
 
@@ -61,6 +62,23 @@ def recover_processing(job_id):
         if not snapshot:
             return jsonify({'error': 'Processing job not found'}), 404
 
+        project_id = snapshot["job"]["project_id"]
+        sse_manager.create(project_id)
+        handler = SSEMessageHandler(project_id, sse_manager)
+
+        def run_recovery():
+            try:
+                audio_service.execute_recovery(job_id, handler)
+            finally:
+                sse_manager.close(project_id)
+
+        try:
+            threading.Thread(target=run_recovery, name=f"recovery-{job_id}", daemon=True).start()
+        except Exception:
+            project_service.update_processing_job_state(job_id, "awaiting_recovery")
+            sse_manager.close(project_id)
+            raise
+
         sse_manager.publish(
             snapshot["job"]["project_id"],
             "processing_updated",
@@ -91,7 +109,10 @@ def discard_processing(job_id):
         return jsonify({'error': 'Processing job not found'}), 404
 
     project_id = snapshot["job"]["project_id"]
-    discarded = project_service.discard_recoverable_job(job_id)
+    try:
+        discarded = project_service.discard_recoverable_job(job_id)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 409
     if not discarded:
         return jsonify({'error': 'Processing job not found'}), 404
 
@@ -183,7 +204,9 @@ def process_url():
     if active_job_conflict:
         return active_job_conflict
 
-    data = request.json
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'A JSON object is required'}), 400
     url = data.get('url')
     modules_to_run = data.get('modules', [])
     temp_project_id = data.get('temp_project_id')
@@ -194,6 +217,11 @@ def process_url():
         return jsonify({'error': 'Invalid URL format. Must be http:// or https://'}), 400
     if not modules_to_run:
         return jsonify({'error': 'modules required'}), 400
+    if not isinstance(modules_to_run, list) or not all(isinstance(module, str) for module in modules_to_run):
+        return jsonify({'error': 'modules must be a list of module names'}), 400
+    invalid = validate_modules(modules_to_run)
+    if invalid:
+        return jsonify({'error': f'Invalid modules: {invalid}'}), 400
     if not temp_project_id:
         return jsonify({'error': 'temp_project_id required'}), 400
 
@@ -204,58 +232,7 @@ def process_url():
             project_id = f"{timestamp}_{get_ascii_prefix(temp_project_id)}"
             state["job_id"] = project_id
             sse_message_handler.set_project_id(project_id)
-            output_folder = project_service.create_project_folder(project_id)
-            job_id = audio_service._build_job_id(project_id)
-
-            project_service.create_processing_job(
-                {
-                    "id": job_id,
-                    "project_id": project_id,
-                    "state": "running",
-                    "source_type": "url",
-                    "source_name": url,
-                    "requested_by": "user",
-                    "download_state": "running",
-                    "download_progress": 0,
-                    "started_at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                }
-            )
-            sse_message_handler.publish_processing_updated(job_id, project_id, "running")
-
-            downloaded_filepath, original_filename, thumbnail_url, video_title = audio_service.download_url(
-                url,
-                sse_message_handler,
-                job_id=job_id,
-            )
-            audio_service.update_processing_download_state(
-                job_id,
-                "completed",
-                100,
-                sse_message_handler=sse_message_handler,
-            )
-
-            filename = sanitize_filename(original_filename)
-            if filename != original_filename:
-                new_downloaded_filepath = os.path.join(os.path.dirname(downloaded_filepath), filename)
-                os.rename(downloaded_filepath, new_downloaded_filepath)
-                downloaded_filepath = new_downloaded_filepath
-
-            persistent_filepath = os.path.join(output_folder, filename)
-
-            import shutil
-            shutil.move(downloaded_filepath, persistent_filepath)
-            file_service.cleanup_upload_folder()
-
-            result = audio_service.process_separation(
-                project_id,
-                filename,
-                modules_to_run,
-                sse_message_handler,
-                thumbnail=thumbnail_url,
-                display_name=video_title,
-                source_type="url",
-                job_id=job_id,
-            )
+            result = audio_service.process_url(project_id, url, modules_to_run, sse_message_handler)
             return jsonify(result), 200
 
     except Exception as e:

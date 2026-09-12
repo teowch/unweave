@@ -55,12 +55,21 @@ def _seed_project_snapshot(library_root, sample_project_row):
     )
 
 
-def _create_audio_route_client(library_root, tmp_path, monkeypatch, repository, sse_manager=None):
+def _create_audio_route_client(
+    library_root,
+    tmp_path,
+    monkeypatch,
+    repository,
+    sse_manager=None,
+    active_job_ids=None,
+):
     project_service = ProjectService(
         str(library_root),
         project_repository=ProjectRepository(Database(str(library_root))),
         processing_job_repository=repository,
     )
+    for job_id in active_job_ids or ():
+        project_service.mark_processing_job_active(job_id)
     file_service = FileService(project_service, str(tmp_path / "uploads"))
     sse_manager = sse_manager or SSEManager()
 
@@ -174,6 +183,7 @@ def test_active_job_snapshot_returns_canonical_ordered_steps(
         project_repository=None,
         processing_job_repository=repository,
     )
+    project_service.mark_processing_job_active(sample_processing_job_row["id"])
 
     active_snapshot = project_service.get_active_processing_job_snapshot()
 
@@ -201,6 +211,25 @@ def test_active_job_snapshot_returns_canonical_ordered_steps(
     assert active_snapshot["overall_progress"] == 50
 
 
+def test_create_processing_job_marks_running_job_as_active(
+    library_root,
+    sample_project_row,
+    sample_processing_job_row,
+):
+    repository = _create_repository(library_root)
+    _seed_project_snapshot(library_root, sample_project_row)
+
+    project_service = ProjectService(
+        str(library_root),
+        project_repository=None,
+        processing_job_repository=repository,
+    )
+
+    project_service.create_processing_job(sample_processing_job_row)
+
+    assert project_service.is_processing_job_active(sample_processing_job_row["id"]) is True
+
+
 def test_active_job_snapshot_route_returns_canonical_payload(
     library_root,
     tmp_path,
@@ -213,7 +242,13 @@ def test_active_job_snapshot_route_returns_canonical_payload(
     _seed_project_snapshot(library_root, sample_project_row)
     repository.create_job(sample_processing_job_row)
     repository.replace_batches(sample_processing_job_row["id"], sample_processing_batch_rows)
-    client = _create_audio_route_client(library_root, tmp_path, monkeypatch, repository)
+    client = _create_audio_route_client(
+        library_root,
+        tmp_path,
+        monkeypatch,
+        repository,
+        active_job_ids=[sample_processing_job_row["id"]],
+    )
 
     response = client.get("/api/active")
 
@@ -221,6 +256,7 @@ def test_active_job_snapshot_route_returns_canonical_payload(
 
     assert response.status_code == 200
     assert payload["active_job"]["job"]["id"] == sample_processing_job_row["id"]
+    assert payload["active_job"]["job"]["state"] == "running"
     assert payload["active_job"]["job"]["completion_acknowledged_at"] is None
     assert [step["order"] for step in payload["active_job"]["steps"]] == [1, 2]
     assert payload["active_job"]["steps"][0]["kind"] == "module"
@@ -245,13 +281,20 @@ def test_active_job_snapshot_route_includes_download_step_for_url_jobs(
         "source_name": "https://example.com/audio",
     })
     repository.replace_batches(sample_processing_job_row["id"], sample_processing_batch_rows)
-    client = _create_audio_route_client(library_root, tmp_path, monkeypatch, repository)
+    client = _create_audio_route_client(
+        library_root,
+        tmp_path,
+        monkeypatch,
+        repository,
+        active_job_ids=[sample_processing_job_row["id"]],
+    )
 
     response = client.get("/api/active")
 
     payload = response.get_json()
 
     assert response.status_code == 200
+    assert payload["active_job"]["job"]["state"] == "running"
     assert payload["active_job"]["steps"][0] == {
         "id": "download",
         "kind": "download",
@@ -403,3 +446,56 @@ def test_active_job_guard_rejects_processing_route_when_job_exists(
     assert payload["code"] == "job_already_active"
     assert payload["job_id"] == sample_processing_job_row["id"]
     assert payload["project_id"] == sample_processing_job_row["project_id"]
+
+
+def test_failed_url_download_releases_job_and_allows_retry(library_root, tmp_path, monkeypatch):
+    from services.AudioService import AudioService
+
+    repository = _create_repository(library_root)
+    client = _create_audio_route_client(library_root, tmp_path, monkeypatch, repository)
+    attempted_jobs = []
+
+    def fail_download(url, handler, job_id=None):
+        attempted_jobs.append(job_id)
+        raise RuntimeError("Could not resolve the audio server's address (DNS).")
+
+    service = AudioService.__new__(AudioService)
+    service.project_service = audio_routes.project_service
+    service.file_service = audio_routes.file_service
+    service.download_url = fail_download
+    monkeypatch.setattr(audio_routes, "audio_service", service)
+
+    for temp_id in ("aaaaa", "bbbbb"):
+        response = client.post("/api/process-url", json={
+            "url": "https://www.youtube.com/watch?v=433S3tuuB94",
+            "modules": ["htdemucs_4s"],
+            "temp_project_id": temp_id,
+        })
+        assert response.status_code == 500
+        assert "DNS" in response.get_json()["error"]
+        job = repository.get_job_snapshot(attempted_jobs[-1])["job"]
+        assert job["state"] == "failed"
+        assert job["download_state"] == "failed"
+        assert job["finished_at"] is not None
+        assert client.get("/api/active").get_json()["active_job"] is None
+        assert not audio_routes.project_service.get_active_job_ids()
+
+    assert len(attempted_jobs) == 2
+
+
+def test_url_rejects_invalid_plans_before_starting_work(library_root, tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    repository = _create_repository(library_root)
+    client = _create_audio_route_client(library_root, tmp_path, monkeypatch, repository)
+    service = Mock()
+    monkeypatch.setattr(audio_routes, "audio_service", service)
+    for modules in ([], "htdemucs_4s", [123], ["unknown_module"]):
+        response = client.post("/api/process-url", json={
+            "url": "https://example.com/song", "modules": modules, "temp_project_id": "validation",
+        })
+        assert response.status_code == 400
+    for body in ([], "invalid"):
+        assert client.post("/api/process-url", json=body).status_code == 400
+    service.process_url.assert_not_called()
+    assert not audio_routes.project_service.get_active_job_ids()

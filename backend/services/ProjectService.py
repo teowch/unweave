@@ -4,6 +4,7 @@ import shutil
 import threading
 from pathlib import Path
 from datetime import datetime
+from urllib.parse import urlparse
 from typing import List, Dict, Optional, Any
 
 from persistence.project_catalog import build_history_entry, build_project_snapshot
@@ -26,6 +27,9 @@ class ProjectService:
         self.session_history: List[Dict[str, Any]] = []
         self._repair_lock = threading.Lock()
         self._repair_state: Dict[str, Dict[str, Any]] = {}
+        # Keep durable state transitions and live ownership atomic to recovery polls.
+        self._active_jobs_lock = threading.RLock()
+        self._active_job_ids: set[str] = set()
 
         os.makedirs(self.library_folder, exist_ok=True)
         self.refresh_history()
@@ -159,22 +163,29 @@ class ProjectService:
         self._sync_sqlite_cache(project_row["id"])
 
     def get_active_processing_job_snapshot(self) -> Optional[Dict[str, Any]]:
-        if not self.processing_job_repository:
+        with self._active_jobs_lock:
+            if not self.processing_job_repository:
+                return None
+
+            snapshot = self.processing_job_repository.get_active_processing_job()
+            if not snapshot:
+                return None
+
+            if snapshot["job"]["state"] == "running" and not self.is_processing_job_active(snapshot["job"]["id"]):
+                snapshot = self.processing_job_repository.mark_running_job_awaiting_recovery(snapshot["job"]["id"])
+
+            if snapshot:
+                return self._attach_recovery_decision(snapshot)
+
             return None
-        recoverable_snapshot = self.processing_job_repository.get_recoverable_job_snapshot()
-        if recoverable_snapshot:
-            return self._attach_recovery_decision(recoverable_snapshot)
-
-        snapshot = self.processing_job_repository.get_active_processing_job()
-        if snapshot:
-            return self._attach_recovery_decision(snapshot)
-
-        return None
 
     def create_processing_job(self, job_row: Dict[str, Any]) -> None:
-        if not self.processing_job_repository:
-            raise RuntimeError("Processing job repository is not configured")
-        self.processing_job_repository.create_job(job_row)
+        with self._active_jobs_lock:
+            if not self.processing_job_repository:
+                raise RuntimeError("Processing job repository is not configured")
+            self.processing_job_repository.create_job(job_row)
+            if job_row.get("state", "running") in {"running", "recovering"}:
+                self.mark_processing_job_active(job_row["id"])
 
     def replace_processing_batches(self, job_id: str, batch_rows: List[Dict[str, Any]]) -> None:
         if not self.processing_job_repository:
@@ -182,9 +193,14 @@ class ProjectService:
         self.processing_job_repository.replace_batches(job_id, batch_rows)
 
     def update_processing_job_state(self, job_id: str, state: str, **fields: Any) -> None:
-        if not self.processing_job_repository:
-            raise RuntimeError("Processing job repository is not configured")
-        self.processing_job_repository.update_job_state(job_id, state, **fields)
+        with self._active_jobs_lock:
+            if not self.processing_job_repository:
+                raise RuntimeError("Processing job repository is not configured")
+            self.processing_job_repository.update_job_state(job_id, state, **fields)
+            if state in {"running", "recovering"}:
+                self.mark_processing_job_active(job_id)
+            else:
+                self.clear_processing_job_active(job_id)
 
     def update_processing_batch_state(self, job_id: str, batch_order: int, state: str, **fields: Any) -> None:
         if not self.processing_job_repository:
@@ -197,12 +213,35 @@ class ProjectService:
         return self.processing_job_repository.get_job_snapshot(job_id)
 
     def get_recoverable_processing_job_snapshot(self) -> Optional[Dict[str, Any]]:
-        if not self.processing_job_repository:
+        with self._active_jobs_lock:
+            if not self.processing_job_repository:
+                return None
+            snapshot = self.processing_job_repository.get_recoverable_job_snapshot(
+                exclude_job_ids=self.get_active_job_ids(),
+            )
+            if snapshot:
+                return self._attach_recovery_decision(snapshot)
             return None
-        snapshot = self.processing_job_repository.get_recoverable_job_snapshot()
-        if snapshot:
-            return self._attach_recovery_decision(snapshot)
-        return None
+
+    def mark_processing_job_active(self, job_id: str) -> None:
+        with self._active_jobs_lock:
+            self._active_job_ids.add(job_id)
+
+    def processing_job_transition(self):
+        """Coordinate recovery preparation and discard with live ownership changes."""
+        return self._active_jobs_lock
+
+    def clear_processing_job_active(self, job_id: str) -> None:
+        with self._active_jobs_lock:
+            self._active_job_ids.discard(job_id)
+
+    def is_processing_job_active(self, job_id: str) -> bool:
+        with self._active_jobs_lock:
+            return job_id in self._active_job_ids
+
+    def get_active_job_ids(self) -> set[str]:
+        with self._active_jobs_lock:
+            return set(self._active_job_ids)
 
     def get_first_non_completed_batch(self, job_id: str) -> Optional[Dict[str, Any]]:
         if not self.processing_job_repository:
@@ -283,11 +322,14 @@ class ProjectService:
         return removed_any
 
     def discard_recoverable_job(self, job_id: str) -> bool:
-        snapshot = self.get_processing_job_snapshot(job_id)
-        if not snapshot:
-            return False
+        with self._active_jobs_lock:
+            snapshot = self.get_processing_job_snapshot(job_id)
+            if not snapshot:
+                return False
+            if self.is_processing_job_active(job_id):
+                raise ValueError("This job is already running and cannot be discarded")
 
-        return self.discard_project(snapshot["job"]["project_id"])
+            return self.discard_project(snapshot["job"]["project_id"])
 
     def discard_project(self, project_id: str) -> bool:
         if not self.project_repository:
@@ -320,52 +362,62 @@ class ProjectService:
         return self._delete_project_folder(project_id)
 
     def get_recovery_decision(self, job_id: str) -> Optional[Dict[str, Any]]:
-        snapshot = self.get_processing_job_snapshot(job_id)
-        if not snapshot:
-            return None
-
-        if snapshot["job"]["state"] == "interrupted":
-            self.update_processing_job_state(job_id, "awaiting_recovery")
+        with self._active_jobs_lock:
             snapshot = self.get_processing_job_snapshot(job_id)
+            if not snapshot:
+                return None
 
-        resume_plan = self.get_recovery_resume_plan(job_id)
-        if not resume_plan:
-            return None
+            if snapshot["job"]["state"] == "interrupted":
+                self.update_processing_job_state(job_id, "awaiting_recovery")
+                snapshot = self.get_processing_job_snapshot(job_id)
 
-        fallback = resume_plan.get("fallback")
-        recovering_mode = self._detect_recovering_mode(snapshot)
-        source_available = bool(snapshot["job"].get("source_type") and snapshot["job"].get("source_name"))
-        can_safe_resume = recovering_mode == "safe_resume" or resume_plan["resume_from"] is not None
-        can_rerun_from_source = source_available or recovering_mode == "rerun_from_source" or bool(
-            fallback and fallback.get("type") == "full_rerun"
-        )
+            resume_plan = self.get_recovery_resume_plan(job_id)
+            if not resume_plan:
+                return None
 
-        if recovering_mode:
-            recovery_mode = recovering_mode
-            recovery_message = None
-        elif can_safe_resume:
-            recovery_mode = "safe_resume"
-            recovery_message = None
-        elif can_rerun_from_source:
-            recovery_mode = "rerun_from_source"
-            if fallback["source_type"] == "url":
-                recovery_message = "Safe resume is unavailable. Recover by rerunning from the persisted URL."
+            recovering_mode = self._detect_recovering_mode(snapshot)
+            source_available = self._build_recovery_fallback(snapshot["job"]) is not None
+            has_steps = bool(snapshot["batches"])
+            can_safe_resume = bool(has_steps and self.get_recovery_source_file(snapshot["job"]) and (
+                recovering_mode == "safe_resume" or resume_plan["resume_from"] is not None
+            ))
+            can_rerun_from_source = has_steps and source_available
+
+            if recovering_mode:
+                recovery_mode = recovering_mode
+                recovery_message = None
+            elif can_safe_resume:
+                recovery_mode = "safe_resume"
+                recovery_message = None
+            elif can_rerun_from_source:
+                recovery_mode = "rerun_from_source"
+                if snapshot["job"]["source_type"] == "url":
+                    recovery_message = "Safe resume is unavailable. Recover by rerunning from the persisted URL."
+                else:
+                    recovery_message = "Safe resume is unavailable. Recover by rerunning from the original uploaded file."
             else:
-                recovery_message = "Safe resume is unavailable. Recover by rerunning from the original uploaded file."
-        else:
-            recovery_mode = "discard_only"
-            recovery_message = "Safe resume is unavailable and no original source remains. Discard is required."
+                recovery_mode = "discard_only"
+                recovery_message = (
+                    "No saved processing steps are available for this job. Start a new upload."
+                    if not has_steps else
+                    "Safe resume is unavailable and the original source is missing. Start a new upload."
+                )
 
-        return {
-            "jobId": snapshot["job"]["id"],
-            "projectId": snapshot["job"]["project_id"],
-            "projectName": snapshot["project"]["name"],
-            "state": snapshot["job"]["state"],
-            "canSafeResume": can_safe_resume,
-            "canRerunFromSource": can_rerun_from_source,
-            "recoveryMode": recovery_mode,
-            "recoveryMessage": recovery_message,
-        }
+            last_error = next((batch.get("error_message") for batch in snapshot["batches"]
+                               if batch.get("error_message")), None)
+            if last_error:
+                recovery_message = f"{recovery_message or 'Processing can be recovered.'} Last attempt failed: {last_error}"
+
+            return {
+                "jobId": snapshot["job"]["id"],
+                "projectId": snapshot["job"]["project_id"],
+                "projectName": snapshot["project"]["name"],
+                "state": snapshot["job"]["state"],
+                "canSafeResume": can_safe_resume,
+                "canRerunFromSource": can_rerun_from_source,
+                "recoveryMode": recovery_mode,
+                "recoveryMessage": recovery_message,
+            }
 
     def _sync_sqlite_cache(self, project_id: str) -> None:
         snapshot = self.get_sqlite_project_snapshot(project_id)
@@ -623,11 +675,23 @@ class ProjectService:
         if batch["state"] not in allowed_states:
             return False
 
+        root = Path(self.get_project_path(snapshot["job"]["project_id"]) or "").resolve()
+        relative_input = batch.get("input_relative_path")
+        if not relative_input:
+            return False
+        input_path = (root / relative_input).resolve()
+        if not input_path.is_relative_to(root) or not input_path.is_file():
+            return False
+
         for previous_batch in snapshot["batches"]:
             if previous_batch["batch_order"] >= batch["batch_order"]:
                 break
             if previous_batch["state"] != "completed":
                 return False
+            for relative in previous_batch.get("output_paths", []):
+                output = (root / relative).resolve()
+                if not output.is_relative_to(root) or not output.is_file():
+                    return False
 
         return bool(batch.get("output_paths"))
 
@@ -637,11 +701,33 @@ class ProjectService:
         if not source_name or not source_type:
             return None
 
+        if not self.get_recovery_source_file(job_row):
+            parsed = urlparse(source_name)
+            if source_type != "url" or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                return None
+
         return {
             "type": "full_rerun",
             "source_type": source_type,
             "source_name": source_name,
         }
+
+    def get_recovery_source_file(self, job_row):
+        project_path = self.get_project_path(job_row["project_id"])
+        if not project_path:
+            return None
+        root = Path(project_path).resolve()
+        status = self.get_sqlite_project_status(job_row["project_id"]) or {}
+        candidates = [status.get("original_file")]
+        if job_row.get("source_type") == "local_file":
+            candidates.append(job_row.get("source_name"))
+        for relative in candidates:
+            if not relative:
+                continue
+            target = (root / relative).resolve()
+            if target.is_relative_to(root) and target.is_file():
+                return target.relative_to(root).as_posix()
+        return None
 
     def _waveform_path_for_relative(self, project_path: str, relative_path: str) -> Optional[Path]:
         relative = Path(relative_path)

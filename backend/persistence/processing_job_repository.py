@@ -270,44 +270,65 @@ class ProcessingJobRepository:
 
         return self.get_job_snapshot(active_row["id"])
 
-    def get_recoverable_job_snapshot(self):
+    def mark_running_job_awaiting_recovery(self, job_id):
+        with self.database.transaction() as connection:
+            connection.execute(
+                """
+                UPDATE processing_jobs
+                SET state = 'awaiting_recovery'
+                WHERE id = ? AND state = 'running'
+                """,
+                (job_id,),
+            )
+
+        return self.get_job_snapshot(job_id)
+
+    def get_recoverable_job_snapshot(self, exclude_job_ids=None):
+        exclude_job_ids = tuple(sorted(exclude_job_ids or ()))
+        excluded_sql = ""
+        excluded_params = ()
+        if exclude_job_ids:
+            placeholders = ", ".join("?" for _ in exclude_job_ids)
+            excluded_sql = f" AND id NOT IN ({placeholders})"
+            excluded_params = exclude_job_ids
+
         with self.database.transaction() as connection:
             stale_running_row = connection.execute(
-                """
+                f"""
                 SELECT id
                 FROM processing_jobs
                 WHERE state = 'running'
+                {excluded_sql}
                 ORDER BY COALESCE(started_at, created_at) DESC, id DESC
                 LIMIT 1
-                """
+                """,
+                excluded_params,
             ).fetchone()
 
             if stale_running_row:
-                connection.execute(
-                    """
-                    UPDATE processing_jobs
-                    SET state = 'awaiting_recovery'
-                    WHERE id = ?
-                    """,
-                    (stale_running_row["id"],),
-                )
                 job_id = stale_running_row["id"]
             else:
                 recoverable_row = connection.execute(
-                    """
+                    f"""
                     SELECT id
                     FROM processing_jobs
                     WHERE state IN ('interrupted', 'awaiting_recovery', 'recovering')
+                    {excluded_sql}
                     ORDER BY COALESCE(started_at, created_at) DESC, id DESC
                     LIMIT 1
-                    """
+                    """,
+                    excluded_params,
                 ).fetchone()
                 if not recoverable_row:
                     return None
                 job_id = recoverable_row["id"]
 
         snapshot = self.get_job_snapshot(job_id)
-        if snapshot and snapshot["job"]["state"] == "interrupted":
+        if not snapshot:
+            return None
+        if snapshot["job"]["state"] == "running":
+            snapshot = self.mark_running_job_awaiting_recovery(job_id)
+        elif snapshot["job"]["state"] == "interrupted":
             self.update_job_state(job_id, "awaiting_recovery")
             snapshot = self.get_job_snapshot(job_id)
         return snapshot
@@ -381,7 +402,12 @@ class ProcessingJobRepository:
             )
 
     def mark_job_recovering(self, job_id, *, finished_at=None):
-        self.update_job_state(job_id, "recovering", finished_at=finished_at)
+        with self.database.transaction() as connection:
+            connection.execute(
+                "UPDATE processing_jobs SET state = 'recovering', finished_at = ?, "
+                "completion_acknowledged_at = NULL WHERE id = ?",
+                (finished_at, job_id),
+            )
 
     def mark_job_discarded(self, job_id, *, finished_at=None):
         self.update_job_state(job_id, "discarded", finished_at=finished_at)

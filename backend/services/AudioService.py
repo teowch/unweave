@@ -1,4 +1,6 @@
 import os
+import shutil
+import threading
 import logging
 import numpy as np
 import yt_dlp
@@ -7,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
+from utils.sanitize import sanitize_filename
 from utils.waveform import precompute_waveform, precompute_waveforms_for_outputs
 
 from AudioProcessor import AudioProcessor
@@ -23,6 +26,85 @@ class AudioService:
         self.project_service = project_service
         self.file_service = file_service
         self.processor = AudioProcessor()
+        self._recovery_lock = threading.Lock()
+
+    def process_url(self, project_id, url, modules_to_run, sse_message_handler):
+        """Own the URL job from its durable plan through download and separation."""
+        self.project_service.create_project_folder(project_id)
+        job_id = self._build_job_id(project_id)
+
+        self.project_service.create_processing_job(
+            {
+                "id": job_id,
+                "project_id": project_id,
+                "state": "running",
+                "source_type": "url",
+                "source_name": url,
+                "requested_by": "user",
+                "download_state": "running",
+                "download_progress": 0,
+                "started_at": self._timestamp(),
+            }
+        )
+        try:
+            # Save the requested plan before network access so an interrupted
+            # download still has enough information to rerun from its URL.
+            planned_modules = list(dict.fromkeys(
+                dependency for module in modules_to_run for dependency in get_dependency_chain(module)
+            ))
+            self.project_service.replace_processing_batches(job_id, [
+                {"job_id": job_id, "module_id": module, "batch_order": order,
+                 "state": "pending", "requested_directly": module in modules_to_run}
+                for order, module in enumerate(planned_modules, start=1)
+            ])
+            sse_message_handler.publish_processing_updated(job_id, project_id, "running")
+
+            filename, thumbnail_url, video_title = self._download_source_to_project(
+                project_id, url, job_id, sse_message_handler,
+            )
+
+            result = self.process_separation(
+                project_id,
+                filename,
+                modules_to_run,
+                sse_message_handler,
+                thumbnail=thumbnail_url,
+                display_name=video_title,
+                source_type="url",
+                job_id=job_id,
+            )
+            return result
+        except Exception:
+            self._finish_failed_job(job_id, sse_message_handler)
+            raise
+        finally:
+            self.project_service.clear_processing_job_active(job_id)
+
+    def _download_source_to_project(self, project_id, url, job_id, handler):
+        """Complete the download step only once the source is safely in its project."""
+        downloaded, original_filename, thumbnail, title = self.download_url(
+            url, handler, job_id=job_id,
+        )
+        filename = sanitize_filename(original_filename)
+        project_path = self.project_service.get_project_path(project_id)
+        shutil.move(downloaded, os.path.join(project_path, filename))
+        self._refresh_project_snapshot(project_id, filename, display_name=title, thumbnail=thumbnail)
+        self.update_processing_download_state(job_id, "completed", 100, handler)
+        return filename, thumbnail, title
+
+    def _finish_failed_job(self, job_id, handler, *, recovering=False):
+        """Finalize once, even when a failure crosses nested execution scopes."""
+        snapshot = self.project_service.get_processing_job_snapshot(job_id)
+        job = snapshot["job"]
+        if job["state"] in {"failed", "awaiting_recovery"}:
+            return
+        download_failed = job["source_type"] == "url" and job["download_state"] != "completed"
+        state = "failed" if download_failed and not recovering else "awaiting_recovery"
+        fields = {"finished_at": self._timestamp()}
+        if download_failed:
+            fields["download_state"] = "failed"
+        self.project_service.update_processing_job_state(job_id, state, **fields)
+        self._publish_processing_updated(handler, job_id, job["project_id"], state)
 
     def process_separation(
         self,
@@ -34,6 +116,7 @@ class AudioService:
         display_name: Optional[str] = None,
         source_type: str = "local_file",
         job_id: Optional[str] = None,
+        recovery_batches: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """
         Runs the separation process for a project.
@@ -60,6 +143,9 @@ class AudioService:
                 if dependency not in executed_modules and dependency not in modules_in_order:
                     modules_in_order.append(dependency)
 
+        if recovery_batches is not None:
+            modules_in_order = [batch["module_id"] for batch in recovery_batches]
+
         if modules_in_order:
             if job_id is None:
                 job_id = self._build_job_id(project_id)
@@ -83,26 +169,28 @@ class AudioService:
                     "running",
                 )
 
-            self.project_service.replace_processing_batches(
-                job_id,
-                [
-                    {
-                        "job_id": job_id,
-                        "module_id": module_name,
-                        "state": "pending",
-                        "progress": 0,
-                        "batch_order": index,
-                        "input_relative_path": self._resolve_input_relative_path(project_id, filename, module_name),
-                        "output_paths": [],
-                        "started_at": None,
-                        "finished_at": None,
-                        "error_message": None,
-                        "cleanup_required": False,
-                        "requested_directly": module_name in requested_modules,
-                    }
-                    for index, module_name in enumerate(modules_in_order, start=1)
-                ],
-            )
+            self.project_service.mark_processing_job_active(job_id)
+            if recovery_batches is None:
+                self.project_service.replace_processing_batches(
+                    job_id,
+                    [
+                        {
+                            "job_id": job_id,
+                            "module_id": module_name,
+                            "state": "pending",
+                            "progress": 0,
+                            "batch_order": index,
+                            "input_relative_path": self._resolve_input_relative_path(project_id, filename, module_name),
+                            "output_paths": [],
+                            "started_at": None,
+                            "finished_at": None,
+                            "error_message": None,
+                            "cleanup_required": False,
+                            "requested_directly": module_name in requested_modules,
+                        }
+                        for index, module_name in enumerate(modules_in_order, start=1)
+                    ],
+                )
             self._publish_processing_updated(
                 sse_message_handler,
                 job_id,
@@ -110,8 +198,12 @@ class AudioService:
                 "running",
             )
 
+            batch_steps = (
+                [(batch["batch_order"], batch["module_id"]) for batch in recovery_batches]
+                if recovery_batches is not None else list(enumerate(modules_in_order, start=1))
+            )
             try:
-                for batch_order, module_name in enumerate(modules_in_order, start=1):
+                for batch_order, module_name in batch_steps:
                     config = get_module(module_name)
                     input_path = self._resolve_input_path(project_id, filename, module_name)
 
@@ -121,7 +213,12 @@ class AudioService:
                         "running",
                         progress=0,
                         started_at=self._timestamp(),
-                        cleanup_required=False,
+                        # Persist the cleanup plan before inference can be interrupted.
+                        output_paths=[
+                            f"{name}.{self.processor.output_format}"
+                            for name in config["custom_output_names"].values()
+                        ],
+                        cleanup_required=True,
                     )
                     self._publish_processing_updated(
                         sse_message_handler,
@@ -182,18 +279,10 @@ class AudioService:
                     error_message=str(exc),
                     cleanup_required=True,
                 )
-                self.project_service.update_processing_job_state(
-                    job_id,
-                    "failed",
-                    finished_at=self._timestamp(),
-                )
-                self._publish_processing_updated(
-                    sse_message_handler,
-                    job_id,
-                    project_id,
-                    "failed",
-                )
+                self._finish_failed_job(job_id, sse_message_handler)
                 raise
+            finally:
+                self.project_service.clear_processing_job_active(job_id)
 
         snapshot = self.project_service.get_sqlite_project_snapshot(project_id)
 
@@ -351,12 +440,15 @@ class AudioService:
         progress_hook = self._build_download_progress_callback(job_id, sse_message_handler)
         ydl_opts = {
             'format': 'bestaudio/best',
-            'outtmpl': os.path.join('uploads', '%(title)s.%(ext)s'),
+            'outtmpl': os.path.join(self.file_service.upload_folder, '%(title)s.%(ext)s'),
             'postprocessors': [{'key': 'FFmpegExtractAudio','preferredcodec': 'wav','preferredquality': '192'}],
             'prefer_ffmpeg': True,
             'keepvideo': False,
             'quiet': True,
-            'no_warnings': True,
+            'no_warnings': False,
+            'js_runtimes': {'deno': {}, 'node': {}},
+            'socket_timeout': 30,
+            'retries': 3,
             'noprogress': True,
             'no_color': True,
             'noplaylist': True,
@@ -380,8 +472,17 @@ class AudioService:
                 thumbnail = info.get('thumbnail')
                 title = info.get('title')
             except Exception as e:
-                sse_message_handler.send_error(f"Failed to download URL: {e}")
-                raise Exception(f"Failed to download URL: {e}")
+                logger.exception("URL download failed")
+                detail = str(e)
+                if 'Failed to resolve' in detail or 'getaddrinfo failed' in detail:
+                    message = (
+                        "Could not resolve the audio server's address (DNS). "
+                        "Check your connection and retry the download."
+                    )
+                else:
+                    message = f"Failed to download URL: {e}"
+                sse_message_handler.send_error(message)
+                raise RuntimeError(message) from e
 
         if not os.path.exists(downloaded_filepath):
             raise Exception("Download failed")
@@ -414,6 +515,20 @@ class AudioService:
             sse_message_handler.publish_processing_updated(job_id, project_id, state)
 
     def recover_processing_job(self, job_id: str, recovery_mode: str, sse_message_handler=None) -> Dict[str, Any]:
+        with self._recovery_lock, self.project_service.processing_job_transition():
+            if self.project_service.is_processing_job_active(job_id):
+                raise ValueError("This job is already running")
+            return self._prepare_recovery(job_id, recovery_mode, sse_message_handler)
+
+    def _prepare_recovery(self, job_id, recovery_mode, sse_message_handler):
+        original_snapshot = self.project_service.get_processing_job_snapshot(job_id)
+        if not original_snapshot:
+            raise FileNotFoundError("Processing job not found")
+        if original_snapshot["job"]["state"] not in {"interrupted", "awaiting_recovery", "recovering", "failed"}:
+            raise ValueError("This job is not awaiting recovery")
+        active = self.project_service.get_active_processing_job_snapshot()
+        if active and active["job"]["id"] != job_id:
+            raise ValueError("Another job is already active")
         decision = self.project_service.get_recovery_decision(job_id)
         if not decision:
             raise FileNotFoundError("Processing job not found")
@@ -430,6 +545,8 @@ class AudioService:
                 raise ValueError(decision["recoveryMessage"] or "Rerun from source is unavailable")
             snapshot = self._recover_by_rerun_from_source(job_id)
 
+        self.project_service.update_processing_job_state(job_id, "running")
+        snapshot = self.project_service.get_processing_job_snapshot(job_id)
         self._publish_processing_updated(
             sse_message_handler,
             snapshot["job"]["id"],
@@ -438,12 +555,64 @@ class AudioService:
         )
         return self.project_service.get_active_processing_job_snapshot() or snapshot
 
+    def execute_recovery(self, job_id, sse_message_handler):
+        """Execute the prepared batches; called by the recovery route's worker."""
+        snapshot = self.project_service.get_processing_job_snapshot(job_id)
+        job = snapshot["job"]
+        project_id = job["project_id"]
+        try:
+            original = self.project_service.get_recovery_source_file(job)
+            if original is None:
+                if job["source_type"] != "url":
+                    raise FileNotFoundError("The original uploaded file is no longer available")
+                original, _, _ = self._download_source_to_project(
+                    project_id, job["source_name"], job_id, sse_message_handler,
+                )
+            batches = [batch for batch in snapshot["batches"] if batch["state"] != "completed"]
+            if not batches:
+                raise ValueError("No saved processing steps are available to recover")
+            self.process_separation(
+                project_id, original, [batch["module_id"] for batch in batches],
+                sse_message_handler, source_type=job["source_type"], job_id=job_id,
+                recovery_batches=batches,
+            )
+        except Exception as exc:
+            logger.exception("Recovery execution failed for %s", job_id)
+            unfinished = self.project_service.get_first_non_completed_batch(job_id)
+            if unfinished and unfinished["state"] != "failed":
+                self.project_service.update_processing_batch_state(
+                    job_id, unfinished["batch_order"], "failed", error_message=str(exc),
+                    cleanup_required=True,
+                )
+            self._finish_failed_job(job_id, sse_message_handler, recovering=True)
+            sse_message_handler.send_error(str(exc))
+        finally:
+            self.project_service.clear_processing_job_active(job_id)
+
+    def _remove_recovery_outputs(self, project_path, batches):
+        root = Path(project_path).resolve()
+        for batch in batches:
+            config = get_module(batch["module_id"])
+            paths = set(batch.get("output_paths", []))
+            if config:
+                paths.update(f"{name}.{self.processor.output_format}" for name in config["custom_output_names"].values())
+            for relative in paths:
+                target = (root / relative).resolve()
+                if not target.is_relative_to(root):
+                    raise ValueError("Recovery output is outside the project folder")
+                if target.is_file():
+                    target.unlink()
+                waveform = self.project_service._waveform_path_for_relative(str(root), relative)
+                if waveform and waveform.is_file():
+                    waveform.unlink()
+
     def _recover_by_safe_resume(self, job_id: str) -> Dict[str, Any]:
         resume_plan = self.project_service.get_recovery_resume_plan(job_id)
         if not resume_plan or not resume_plan["resume_from"]:
             raise ValueError("Safe resume is unavailable")
 
-        self.project_service.cleanup_interrupted_batch_artifacts(job_id)
+        project_path = self.project_service.get_project_path(resume_plan["job"]["project_id"])
+        self._remove_recovery_outputs(project_path, resume_plan["remaining_batches"])
         self.project_service.processing_job_repository.mark_job_recovering(job_id)
 
         resume_batch = resume_plan["resume_from"]
@@ -477,15 +646,7 @@ class AudioService:
         if not project_path:
             raise FileNotFoundError("Project folder not found")
 
-        for batch in snapshot["batches"]:
-            for relative_path in batch.get("output_paths", []):
-                absolute_path = Path(project_path) / relative_path
-                if absolute_path.exists():
-                    absolute_path.unlink()
-
-                waveform_path = self.project_service._waveform_path_for_relative(project_path, relative_path)
-                if waveform_path and waveform_path.exists():
-                    waveform_path.unlink()
+        self._remove_recovery_outputs(project_path, snapshot["batches"])
 
         self.project_service.processing_job_repository.mark_job_recovering(job_id)
         self.project_service.processing_job_repository.reset_batches_from_order(job_id, 1)

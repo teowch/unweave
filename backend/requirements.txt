@@ -8,7 +8,7 @@ soundfile>=0.13.0,<0.14
 numpy>=2.0.0,<3.0
 
 # URL download
-yt-dlp>=2024.0.0
+yt-dlp[default]>=2026.8.19
 
 # PyTorch with CUDA 12.4 support
 --extra-index-url https://download.pytorch.org/whl/cu124

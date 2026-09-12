@@ -1,3 +1,27 @@
+def test_live_running_job_is_not_promoted_to_recovery_during_active_processing(stale_running_recovery_context):
+    project_service = stale_running_recovery_context["project_service"]
+    processing_job_repository = stale_running_recovery_context["processing_job_repository"]
+    job_id = stale_running_recovery_context["job"]["id"]
+
+    project_service.mark_processing_job_active(job_id)
+    processing_job_repository.update_job_state(
+        job_id,
+        "running",
+        download_state="running",
+        download_progress=35,
+    )
+
+    active_snapshot = project_service.get_active_processing_job_snapshot()
+    persisted_snapshot = project_service.get_processing_job_snapshot(job_id)
+
+    assert active_snapshot["job"]["id"] == job_id
+    assert active_snapshot["job"]["state"] == "running"
+    assert active_snapshot["job"]["download_state"] == "running"
+    assert active_snapshot["job"]["download_progress"] == 35
+    assert "recovery" not in active_snapshot
+    assert persisted_snapshot["job"]["state"] == "running"
+
+
 def test_stale_running_job_is_promoted_to_recoverable_snapshot(stale_running_recovery_context):
     project_service = stale_running_recovery_context["project_service"]
     job_id = stale_running_recovery_context["job"]["id"]

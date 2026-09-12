@@ -88,9 +88,36 @@ Optional environment variables:
 
 ## Runtime Notes
 
+- URL routes validate input and manage the HTTP/SSE boundary. `AudioService.process_url`
+  owns the job, saves its batch plan before download, and delegates inference to
+  `process_separation`. Recovery uses the same download-to-project helper.
+- A download is complete only after its source file is in the project and its
+  metadata is persisted. Nested execution failures finalize a job once, preserving
+  the batch error. Initial download failures release the active slot; failures
+  during separation or recovery return the job to the recovery flow.
+
+- YouTube downloads require a supported JavaScript runtime on `PATH`: Node.js
+  22+ or Deno 2.3+. Both are enabled in the downloader. Install or update the
+  Python components with `python -m pip install -U "yt-dlp[default]"`; the default
+  extras include YouTube's JavaScript challenge solver. See the
+  [yt-dlp runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
+
 - FFmpeg is resolved from bundled/vendor paths first, with a dev fallback to `static_ffmpeg`.
 - The backend now reads project state from the current service layer instead of relying on ad hoc folder scans alone.
 - Consistency repair is triggered on concrete missing tracked files, returning a `409` with `consistency_checking` metadata when applicable.
+
+## Follow-up: simultaneous submissions
+
+The SQLite unique-active-job constraint prevents two submissions from becoming
+active together. Request admission still checks for conflicts before creating
+the project folder and job, so a simultaneous losing request can return HTTP
+500 and leave an empty project folder. A future change should make admission
+atomic, return HTTP 409 for that conflict, and clean up only the losing request's
+newly created folder. Cover both URL and file submissions with a concurrent test.
+
+Worker ownership also needs a generation token: a rapid retry after a failure
+can register a new worker before the old worker's final cleanup clears the same
+job ID. The old worker must only be allowed to release its own registration.
 
 ## Related Docs
 
