@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './SettingsView.css';
-import { getSystemInfo, isElectron } from '../../services/api';
+import { getSystemInfo } from '../../services/api';
 import {
     ZapIcon,
     ActivityIcon,
@@ -68,7 +68,7 @@ const getAccelerationHint = (info) => {
     return <span>Enable GPU acceleration for faster processing.</span>;
 };
 
-const InfoRow = ({ label, value, status, icon }) => (
+const InfoRow = ({ label, value, status }) => (
     <div className="info-row">
         <span className="info-label">{label}</span>
         <span className={`info-value ${status || ''}`}>

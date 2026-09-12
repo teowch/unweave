@@ -1,7 +1,7 @@
-import React, { createContext, useState, useContext } from 'react';
+import React, { useState } from 'react';
 import ContextMenu from './ContextMenu';
 
-const ContextMenuContext = createContext();
+import { ContextMenuContext } from './useContextMenu';
 
 export function ContextMenuProvider({ children }) {
     const [menu, setMenu] = useState({
@@ -30,13 +30,4 @@ export function ContextMenuProvider({ children }) {
             <ContextMenu {...menu} onClose={closeMenu} />
         </ContextMenuContext.Provider>
     );
-}
-
-// Custom hook to use the context menu
-export function useContextMenu() {
-    const context = useContext(ContextMenuContext);
-    if (!context) {
-        throw new Error('useContextMenu must be used within a ContextMenuProvider');
-    }
-    return context;
 }

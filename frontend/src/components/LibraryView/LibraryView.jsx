@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import TrackCard from './TrackCard';
 import './LibraryView.css';
 
-const LibraryView = ({ items, refresh }) => {
+const LibraryView = ({ items }) => {
     const [search, setSearch] = useState('');
 
     const filteredItems = items.filter(item =>

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import TransportBar from './TransportBar';
 import StemRow from './StemRow';
 import StemBrowser from './StemBrowser';
@@ -125,14 +125,14 @@ const EditorView = ({ track, onBack, onProjectRefresh, onConsistencyIssue }) => 
         }
     };
 
-    // Keep one shared AudioContext alive for the editor session.
-    // React StrictMode remounts components in dev, so closing it in cleanup
-    // leaves stem rows with a dead context and silent playback.
-    const audioContextRef = useRef(null);
-    if (!audioContextRef.current) {
-        audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
-    }
-    const audioContext = audioContextRef.current;
+    const [audioContext, setAudioContext] = useState(null);
+    useEffect(() => {
+        const context = new (window.AudioContext || window.webkitAudioContext)();
+        // Publish the external resource to stem rows; each setup owns its context.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setAudioContext(context);
+        return () => { void context.close(); };
+    }, []);
 
     // Stems to render from the canonical project snapshot.
     const stemsToRender = track.original

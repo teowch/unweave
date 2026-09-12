@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import './EditorView.css';
-import { useContextMenu } from '../ContextMenu/ContextMenuProvider';
+import { useContextMenu } from '../ContextMenu/useContextMenu';
 import getStemIcon from '../utils/getStemIcon';
 
 import { MuteIcon, VolumeIcon, SoloIcon, DownloadIcon, LockIcon, UnlockIcon, MoreHorizontalIcon as MoreIcon, XIcon } from '../common/Icons';
@@ -125,8 +125,6 @@ const StemRow = ({
     onDownload,
     registerWaveSurfer,
     visible = true,
-    isPlaying,
-    currentTime,
     audioContext,
     effectiveVolume,
     handleMouseDown,
@@ -141,13 +139,6 @@ const StemRow = ({
     const [shouldScroll, setShouldScroll] = useState(false);
 
     const isUnified = stem.includes('.unified');
-
-    // Extract file format
-    const getFileFormat = (filename) => {
-        const match = filename.match(/\.(wav|mp3|flac)$/i);
-        return match ? match[1].toUpperCase() : '';
-    };
-    const format = getFileFormat(stem);
 
     // Detect if text overflows container
     useEffect(() => {
@@ -260,14 +251,13 @@ const StemRow = ({
                             mediaNode = audioContext.createMediaElementSource(mediaEl);
                             pannerNode = audioContext.createStereoPanner();
                             pannerNodeRef.current = pannerNode;
-                            pannerNode.pan.setValueAtTime(clampPan(sState?.pan), audioContext.currentTime);
 
                             mediaNode.connect(pannerNode);
                             pannerNode.connect(audioContext.destination);
                         }
 
                         setIsReady(true);
-                        ws.setVolume(sState?.muted ? 0 : (sState?.vol ?? 0.5));
+                        ws.setVolume(0); // Mixer effects apply current settings once ready.
                         registerWaveSurfer(stem, ws);
 
                     } catch (err) {
@@ -297,7 +287,7 @@ const StemRow = ({
                 if (abortController.signal.aborted) {
                     if (mediaNode) mediaNode.disconnect();
                     if (pannerNode) pannerNode.disconnect();
-                    pannerNodeRef.current = null;
+                    if (pannerNodeRef.current === pannerNode) pannerNodeRef.current = null;
                     if (ws) {
                         if (ws.unAll)
                             ws.unAll();
@@ -331,7 +321,7 @@ const StemRow = ({
             setTimeout(() => {
                 if (mediaNode) mediaNode.disconnect();
                 if (pannerNode) pannerNode.disconnect();
-                pannerNodeRef.current = null;
+                if (pannerNodeRef.current === pannerNode) pannerNodeRef.current = null;
                 if (ws) {
                     if (ws.unAll)
                         ws.unAll();
@@ -345,7 +335,7 @@ const StemRow = ({
             // 3. Update parent state
             registerWaveSurfer(stem, null);
         };
-    }, [audioUrl, waveformPeaks, stem, audioContext]);
+    }, [audioUrl, waveformPeaks, stem, audioContext, registerWaveSurfer]);
 
     // Handle Volume Updates from Parent (effective volume includes solo/mute/main logic)
     useEffect(() => {
@@ -357,7 +347,7 @@ const StemRow = ({
     useEffect(() => {
         if (!audioContext || !pannerNodeRef.current) return;
         pannerNodeRef.current.pan.setValueAtTime(clampPan(sState?.pan), audioContext.currentTime);
-    }, [audioContext, sState?.pan]);
+    }, [audioContext, sState?.pan, isReady]);
 
     const panValue = clampPan(sState?.pan);
     const panLabel = panValue < -0.05 ? `L${Math.round(Math.abs(panValue) * 100)}` : panValue > 0.05 ? `R${Math.round(panValue * 100)}` : 'C';
@@ -375,7 +365,7 @@ const StemRow = ({
     // Get the context menu functions
     const { openMenu } = useContextMenu();
 
-    // Example: Handle right-click on an element
+    // Offer the same removal behavior as the row button, including its lock.
     const handleContextMenu = (e) => {
         e.preventDefault(); // Prevent default browser context menu
 
@@ -386,28 +376,12 @@ const StemRow = ({
             [
                 {
                     label: 'Hide',
-                    onClick: () => handleHide(),
-                },
-                {
-                    label: 'Rename',
-                    onClick: () => handleRename()
+                    onClick: () => onRemove(stem),
+                    disabled: !!sState?.locked,
                 }
             ]
         );
     };
-
-
-
-    const handleRename = () => {
-        console.log('Rename clicked');
-        // Your rename logic here
-    };
-
-    const handleProperties = () => {
-        console.log('Properties clicked');
-        // Your properties logic here
-    };
-
     return (
         <div
             onContextMenu={handleContextMenu}

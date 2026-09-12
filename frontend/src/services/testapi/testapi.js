@@ -1,3 +1,5 @@
+import process from 'node:process';
+import { Buffer } from 'node:buffer';
 import readline from 'readline';
 import fs from 'fs';
 import path from 'path';

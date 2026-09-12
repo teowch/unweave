@@ -20,11 +20,11 @@ const SetupView = ({ onSetupComplete }) => {
     const isRedetect = searchParams.get('mode') === 'redetect';
 
     const [progress, setProgress] = useState(0);
-    const [step, setStep] = useState('');
-    const [detail, setDetail] = useState('');
+    const [step, setStep] = useState('Starting...');
+    const [detail, setDetail] = useState('Initializing GPU setup');
     const [gpuInfo, setGpuInfo] = useState(null);
-    const [logs, setLogs] = useState([]);
-    const [status, setStatus] = useState('idle'); // idle | running | complete | error
+    const [logs, setLogs] = useState([{ type: 'step', text: '── GPU Setup Started ──' }]);
+    const [status, setStatus] = useState('running'); // running | complete | error
     const logRef = useRef(null);
     const hasStarted = useRef(false);
 
@@ -40,10 +40,9 @@ const SetupView = ({ onSetupComplete }) => {
         if (!isElectron || !window.electronAPI?.startGpuSetup || hasStarted.current) return;
         hasStarted.current = true;
 
-        setStatus('running');
-        setStep('Starting...');
-        setDetail('Initializing GPU setup');
-        addLog('step', '── GPU Setup Started ──');
+        const addLog = (type, text) => {
+            setLogs(prev => [...prev.slice(-199), { type, text }]);
+        };
 
         // Listen for progress updates
         window.electronAPI.onGpuSetupProgress((update) => {
@@ -73,11 +72,7 @@ const SetupView = ({ onSetupComplete }) => {
 
         // Trigger the setup
         window.electronAPI.startGpuSetup(isRedetect);
-    }, []);
-
-    const addLog = (type, text) => {
-        setLogs(prev => [...prev.slice(-200), { type, text }]); // Keep last 200 lines
-    };
+    }, [isRedetect]);
 
     const handleDone = () => {
         if (onSetupComplete) onSetupComplete();

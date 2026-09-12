@@ -1,102 +1,9 @@
-import { forwardRef, useImperativeHandle, useState, useEffect, useRef } from 'react';
+import { useLayoutEffect, useEffect, useRef } from 'react';
 import './ContextMenu.css';
 
-/*
- * ContextMenu Component
- * 
- * A reusable context menu that appears on right-click.
- * This component should be rendered ONCE in App.jsx and controlled via ref.
- * 
- * ============================================================================
- * HOW TO USE:
- * ============================================================================
- * 
- * STEP 1: In App.jsx, create a ref and render the ContextMenu once
- * ------------------------------------------------------------------------
- * 
- * import { useRef } from 'react';
- * import ContextMenu from './components/ContextMenu/ContextMenu';
- * 
- * function App() {
- *   const contextMenuRef = useRef(null);
- *   
- *   return (
- *     <div className="app-container">
- *       <Sidebar />
- *       <main className="main-content">
- *         // Your routes and components here
- *       </main>
- *       
- *       // Render ContextMenu once at the app level
- *       <ContextMenu ref={contextMenuRef} />
- *     </div>
- *   );
- * }
- * 
- * STEP 2: Pass the ref down to child components that need it
- * ------------------------------------------------------------------------
- * You can pass it as a prop or use React Context for deeper components.
- * 
- * Example passing as prop:
- * <EditorView contextMenuRef={contextMenuRef} />
- * 
- * STEP 3: Use the context menu in your component
- * ------------------------------------------------------------------------
- * 
- * function MyComponent({ contextMenuRef }) {
- *   const handleContextMenu = (e) => {
- *     e.preventDefault(); // Prevent default browser context menu
- *     
- *     // Show the context menu at the click position
- *     contextMenuRef.current?.show(
- *       e.clientX,
- *       e.clientY,
- *       [
- *         {
- *           label: 'Delete',
- *           onClick: () => handleDelete(),
- *           danger: true // Makes the item red
- *         },
- *         {
- *           label: 'Rename',
- *           onClick: () => handleRename()
- *         },
- *         { separator: true }, // Adds a separator line
- *         {
- *           label: 'Properties',
- *           onClick: () => handleProperties(),
- *           disabled: true // Grays out and disables the item
- *         }
- *       ]
- *     );
- *   };
- *   
- *   return (
- *     <div onContextMenu={handleContextMenu}>
- *       Right-click me!
- *     </div>
- *   );
- * }
- * 
- * ============================================================================
- * MENU ITEM PROPERTIES:
- * ============================================================================
- * 
- * Each menu item object can have the following properties:
- * 
- * - label (string, required): The text to display for the menu item
- * - onClick (function, required): The function to call when clicked
- * - danger (boolean, optional): If true, styles the item red (for destructive actions)
- * - disabled (boolean, optional): If true, grays out and disables the item
- * - separator (boolean, optional): If true, renders a separator line instead of a menu item
- *                                  (when separator is true, other properties are ignored)
- * 
- * ============================================================================
- */
-
+// Shared menu controlled by ContextMenuProvider.
 function ContextMenu({ visible, x, y, items, onClose }) {
     const menuRef = useRef(null);
-    const [adjustedPosition, setAdjustedPosition] = useState({ x, y });
 
     useEffect(() => {
         const handleClickOutside = (e) => {
@@ -116,8 +23,8 @@ function ContextMenu({ visible, x, y, items, onClose }) {
         };
     }, [onClose]);
 
-    // Adjust position to keep menu within viewport
-    useEffect(() => {
+    // Position the measured DOM element before painting.
+    useLayoutEffect(() => {
         if (!visible || !menuRef.current) return;
 
         const menu = menuRef.current;
@@ -138,13 +45,9 @@ function ContextMenu({ visible, x, y, items, onClose }) {
             adjustedY = viewportHeight - menuRect.height - 10;
         }
 
-        // Update position if adjustment is needed
-        if (adjustedX !== x || adjustedY !== y) {
-            setAdjustedPosition({ x: adjustedX, y: adjustedY });
-        } else {
-            setAdjustedPosition({ x, y });
-        }
-    }, [visible, x, y]);
+        menu.style.left = `${Math.max(0, adjustedX)}px`;
+        menu.style.top = `${Math.max(0, adjustedY)}px`;
+    }, [visible, x, y, items]);
 
     if (!visible) return null;
 
@@ -167,8 +70,8 @@ function ContextMenu({ visible, x, y, items, onClose }) {
             ref={menuRef}
             className="context-menu"
             style={{
-                left: `${adjustedPosition.x}px`,
-                top: `${adjustedPosition.y}px`
+                left: `${x}px`,
+                top: `${y}px`
             }}
         >
             {items.map((item, index) => {
