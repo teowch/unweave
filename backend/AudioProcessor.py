@@ -7,6 +7,10 @@ import os
 import logging
 from typing import Dict, Optional, Callable
 
+from utils.onnxruntime_compat import ensure_onnxruntime_compat
+
+ensure_onnxruntime_compat()
+
 from audio_separator.separator import Separator
 from modules import MODULE_REGISTRY, get_module
 

@@ -9,6 +9,8 @@ import os
 import subprocess
 from typing import Tuple, Dict, Any
 
+from utils.onnxruntime_compat import ensure_onnxruntime_compat
+
 logger = logging.getLogger(__name__)
 
 
@@ -51,7 +53,7 @@ def detect_execution_provider() -> Tuple[str, bool]:
         - is_gpu_accelerated: True if hardware acceleration is available
     """
     try:
-        import onnxruntime as ort
+        ort = ensure_onnxruntime_compat()
         providers = ort.get_available_providers()
         
         if 'CUDAExecutionProvider' in providers:
@@ -120,7 +122,7 @@ def get_system_info() -> Dict[str, Any]:
     
     # Get ONNX Runtime version
     try:
-        import onnxruntime
+        onnxruntime = ensure_onnxruntime_compat()
         info['onnxruntime_version'] = onnxruntime.__version__
     except ImportError:
         pass

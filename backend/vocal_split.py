@@ -1,4 +1,8 @@
 from pathlib import Path
+from utils.onnxruntime_compat import ensure_onnxruntime_compat
+
+ensure_onnxruntime_compat()
+
 from audio_separator.separator import Separator
 
 import json
