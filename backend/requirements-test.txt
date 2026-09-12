@@ -1,0 +1,9 @@
+# CPU runtime for service tests; inference is replaced by test processors.
+# Keep the application dependency ranges in requirements-base.txt authoritative.
+# CI installs these PyTorch wheels first so source builds can import torch.
+# Run tests with: python -m pytest backend/tests -q (from the repository root).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.6.0+cpu
+torchaudio==2.6.0+cpu
+torchvision==0.21.0+cpu
+-r requirements-base.txt
