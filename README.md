@@ -1,6 +1,8 @@
 # Unweave
 
-Unweave is a local-first desktop app for audio separation. It packages an Electron shell, a Flask backend, and a React renderer into one workstation-oriented tool for splitting tracks into stems, browsing a local project library, and working with outputs on disk.
+Unweave is a local-first desktop app for separating songs into parts, practising a loop and exporting a mix. Choose **Add song** to open a file or link, or try **Night Drive**, the built-in demo.
+
+![Unweave mixer with the Night Drive demo](docs/screenshots/studio/mix.png)
 
 ## What It Does
 
@@ -8,6 +10,8 @@ Unweave is a local-first desktop app for audio separation. It packages an Electr
 - Download and process supported URLs, including video/audio sources handled by `yt-dlp`.
 - Keep project and file state locally so the editor, library, and recovery flows can operate without cloud services.
 - Stream processing progress to the UI over SSE.
+- Loop a passage, adjust each part and compare the result with the original recording.
+- Export a stereo WAV or a ZIP of selected parts.
 - Package the frontend, backend, Python runtime, and supporting assets into an Electron build.
 
 ## Project Layout
@@ -19,6 +23,8 @@ Unweave is a local-first desktop app for audio separation. It packages an Electr
 - `docs/`: screenshots and supporting project assets.
 
 ## Documentation Index
+
+- [Songs, separation, mixer and settings](docs/ui-redesign.md)
 
 - [Backend Guide](backend/README.md)
 - [Frontend Guide](frontend/README.md)
@@ -114,13 +120,14 @@ npm run dev
 ```
 
 Electron will launch the desktop shell and connect to the local backend/frontend dev servers.
+Set `UNWEAVE_DEVTOOLS=1` before `npm run dev` to open detached Chromium DevTools at startup.
 
 ## Desktop E2E Test
 
 Run `npm run test:e2e:smoke` for the generated-audio desktop smoke test, or
 `npm run test:e2e:recovery` to download generated audio from a local URL, interrupt
 inference, and verify safe resume, rerun from source, and discard.
-`npm run test:e2e` runs both suites. Use `npm run test:e2e:youtube` for optional
+`npm run test:e2e` runs these tests and the Songs queue and preferences scenario. Use `npm run test:e2e:youtube` for optional
 live YouTube coverage. Cached model weights are required to run without internet.
 See [E2E setup and diagnostics](tests/e2e/README.md) for prerequisites, isolation,
 and failure artifacts.

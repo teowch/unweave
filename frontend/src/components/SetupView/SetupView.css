@@ -1,16 +1,15 @@
-/* ── SetupView: Full-screen GPU setup page ── */
+/* ── SetupView: GPU setup page ── */
 .setup-container {
+    overflow: auto;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    min-height: 100vh;
-    width: 100vw;
+    justify-content: safe center;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
     background: var(--bg-main);
     padding: 2rem;
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
 }
 
 .setup-card {
@@ -24,14 +23,6 @@
 /* Header */
 .setup-header {
     text-align: center;
-}
-
-.setup-header h1 {
-    font-size: 1.75rem;
-    font-weight: 700;
-    color: var(--text-main);
-    margin-bottom: 0.5rem;
-    letter-spacing: -0.02em;
 }
 
 .setup-header p {
@@ -146,7 +137,7 @@
 
 /* Log Area */
 .setup-log {
-    background: #0d0d12;
+    background: var(--bg-hover);
     border-radius: 8px;
     border: 1px solid var(--border);
     padding: 0.75rem 1rem;
@@ -186,7 +177,7 @@
 
 .setup-btn-done {
     background: linear-gradient(135deg, var(--primary), var(--accent));
-    color: white;
+    color: var(--on-primary);
     border: none;
     border-radius: 8px;
     padding: 0.75rem 2.5rem;
@@ -261,9 +252,4 @@
     text-align: center;
     color: var(--text-muted);
     padding: 4rem 2rem;
-}
-
-.setup-not-available h2 {
-    margin-bottom: 0.5rem;
-    color: var(--text-sub);
 }

@@ -1,0 +1,16 @@
+.save-dialog { margin: auto; width: min(540px, calc(100vw - 40px)); max-height: calc(100vh - 48px); background: var(--bg-panel); color: var(--text-main); border: 1px solid var(--border-light); border-radius: 14px; padding: 26px; overflow: auto; box-shadow: 0 30px 90px #0008; }
+.save-dialog::backdrop { background: #07080dbb; backdrop-filter: blur(4px); }
+.save-dialog header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.save-dialog h2 { font-size: 24px; margin-top: 8px; }
+.save-description { color: var(--text-sub); font-size: 13px; line-height: 1.7; margin: 18px 0; }
+.save-selection-actions { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
+.save-selection-actions span { margin-right: auto; }
+.save-selection-actions .btn { font-size: 12px; padding: 8px; }
+.save-stem-list { max-height: 300px; overflow: auto; margin: 12px 0 20px; border-top: 1px solid var(--border); }
+.save-stem-list label { display: flex; gap: 14px; padding: 12px 4px; border-bottom: 1px solid var(--border); align-items: center; cursor: pointer; }
+.save-stem-list input { width: 16px; height: 16px; accent-color: var(--primary); }
+.save-stem-list span { min-width: 0; }
+.save-stem-list strong { font-size: 13px; font-weight: 500; }
+.save-stem-list small { display: block; color: var(--text-muted); font-size: 11px; overflow-wrap: anywhere; margin-top: 4px; }
+.save-dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
+.save-status { color: var(--success); font-size: 13px; margin: 12px 0; }

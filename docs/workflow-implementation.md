@@ -1,10 +1,12 @@
 # Practice and remixing: implementation brief
 
-The import stage below is implemented locally; listening sessions and exports remain proposed. The milestone is a complete import → separation → listening → export journey. Keep the Unweave name. Use the descriptor “Separate songs. Practise parts. Make remixes.” as provisional product copy.
+Songs, local mixer sessions, looping, WAV rendering and ZIP export are implemented. See [Songs and mixer](ui-redesign.md) for current behavior and verification. The brief below retains the original goals. The current implementation stores mix settings in the local app profile. SQLite-backed listening sessions remain a potential follow-up.
 
 ## 1. Import with deliberate output choices
 
-Implemented: six-stem default, explicit presets, Custom/Advanced selection, shared dependency resolution, catalog retry, source validation, and submission gating. The desktop smoke test verifies real six-stem processing and captures the import view at normal and minimum window sizes. No inference or persistence changes were needed.
+The [current picker](ui-redesign.md#songs) combines a mixer preset with optional extra parts. Changing the preset keeps compatible extras. The desktop tests verify the selection, the initial mix after recovery, and the layout at normal and minimum window sizes.
+
+The original import goals follow.
 
 - Default to the six-stem preset (`htdemucs_6s`), showing Vocals, Drums, Bass, Guitar, Piano, Other. This default was explicitly selected by the owner.
 - Offer Vocals + instrumental (`vocal_instrumental`) and Four stems (`htdemucs_4s`). List actual output names before submission.

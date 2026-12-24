@@ -61,6 +61,26 @@ Payload:
 }
 ```
 
+### `PATCH /project/<project_id>`
+
+Send `{"name":"Night Drive"}` to rename a song. The display name must have 1 to 80 printable characters after trimming. The source filename stays unchanged. A project being processed returns HTTP 409.
+
+### `POST /project/<project_id>/export`
+
+Send a list of unique stem names from the project snapshot. For a WAV mix, set a gain between 0 and 1 and a pan between −1 and 1 on each part. Omit muted parts. The optional range contains start and end times in seconds.
+
+```json
+{
+  "kind": "wav",
+  "parts": [
+    { "name": "bass_htdemucs_6s.bass.flac", "gain": 0.84, "pan": 0.2 }
+  ],
+  "range": [4, 12]
+}
+```
+
+The response is 24-bit stereo WAV audio. Use `"kind": "zip"` for separate WAV files with no mix changes. The existing selected-stem download endpoint preserves the original bytes for full-length exports.
+
 ### `DELETE /delete/<folder_id>`
 
 Deletes a project.
@@ -81,6 +101,10 @@ Returns the current active processing snapshot:
 }
 ```
 
+### `POST /processing/<job_id>/cancel`
+
+When the active snapshot reports `can_cancel`, a POST requests cancellation of a new import at the next processing boundary. HTTP 202 means the request was accepted. Other jobs and finished imports return HTTP 409.
+
 ### `POST /process`
 
 Starts processing for an uploaded audio file.
@@ -96,17 +120,18 @@ Form fields:
 - `file`
 - `modules`: JSON array string
 - `temp_project_id`
+- Optional `name` for the display title
 
 ### `POST /process-url`
 
-Starts processing from a remote URL.
+Starts processing from a remote URL. The optional `name` overrides the title from the link.
 
 Payload:
 
 ```json
 {
   "url": "https://example.com/audio",
-  "modules": ["vocals", "drums"],
+  "modules": ["htdemucs_6s"],
   "temp_project_id": "temp_job_id"
 }
 ```
@@ -119,7 +144,7 @@ Payload:
 
 ```json
 {
-  "modules": ["bass", "piano"]
+  "modules": ["htdemucs_4s"]
 }
 ```
 

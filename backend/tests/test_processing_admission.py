@@ -11,6 +11,7 @@ from persistence.processing_job_repository import ProcessingJobRepository
 from persistence.project_repository import ProjectRepository
 from routes import audio_routes
 from services.ProcessingAdmission import ProcessingAdmission
+from services.import_control import can_cancel, checkpoint, new_import
 from services.ProjectService import ProjectService
 
 
@@ -90,6 +91,32 @@ def test_same_second_uploads_have_distinct_folders(admission_context, monkeypatc
     assert first.status_code == second.status_code == 200
     assert first.get_json()["id"] != second.get_json()["id"]
     assert len({folder.name for folder in library.iterdir() if folder.is_dir()} - existing) == 2
+
+
+def test_cancel_is_limited_to_an_active_fresh_import(admission_context, monkeypatch):
+    app, projects, service, library = admission_context
+    client = app.test_client()
+    target = "/api/processing/current/cancel"
+    assert client.post(target).status_code == 409
+
+    def cancel(project_id, *args, **kwargs):
+        snapshot = {"job": {"id": "current", "state": "running", "project_id": project_id}}
+        monkeypatch.setattr(projects, "get_active_processing_job_snapshot", lambda: snapshot)
+        assert client.get("/api/active").get_json()["active_job"]["can_cancel"]
+        assert client.post("/api/processing/old/cancel").status_code == 409
+        assert client.post(target).status_code == 202
+        checkpoint(project_id)
+
+    service.process_separation.side_effect = cancel
+    result = submit(app, "file")
+    assert result.status_code == 409 and "cancelled" in result.get_json()["error"]
+    project_id = service.process_separation.call_args.args[0]
+    assert not can_cancel(project_id)
+    assert not (library / project_id).exists()
+    assert client.post(target).status_code == 409
+    with new_import(project_id):
+        checkpoint(project_id, finishing=True)
+        assert client.post(target).status_code == 409
 
 
 def test_failed_request_releases_admission(admission_context):

@@ -3,7 +3,7 @@ from pathlib import Path
 from modules import MODULE_REGISTRY
 
 
-AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac"}
+AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".ogg"}
 MODULE_OUTPUT_NAMES = {
     output_name: module_id
     for module_id, config in MODULE_REGISTRY.items()

@@ -1,503 +1,178 @@
-import React, { useEffect, useRef, useState } from 'react';
-import WaveSurfer from 'wavesurfer.js';
-import './EditorView.css';
-import { useContextMenu } from '../ContextMenu/useContextMenu';
-import getStemIcon from '../utils/getStemIcon';
+import { useRef } from 'react'
+import { useContextMenu } from '../ContextMenu/useContextMenu'
+import { LockIcon } from '../common/Icons'
+import Icon from '../common/Icon'
+import { Wave } from '../common/Wave'
+import { Seek } from './TransportBar'
+import { stemInfo } from '../../services/listening'
+import { clamp, tone } from '../../services/studio'
 
-import { MuteIcon, VolumeIcon, SoloIcon, DownloadIcon, LockIcon, UnlockIcon, MoreHorizontalIcon as MoreIcon, XIcon } from '../common/Icons';
+function Pan({ label, state, update, dial }) {
+  const drag = useRef(null)
+  const amount = Math.round(state.pan * 100)
+  const angle = state.pan * 135
+  const rad = (angle * Math.PI) / 180
+  const value = amount ? (amount < 0 ? 'L' : 'R') + Math.abs(amount) : 'C'
+  return (
+    <div className="pan">
+      <span className="mobile-label">Pan</span>
+      <div className={'wheel' + (amount ? ' away' : '')}>
+        <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" strokeLinecap="round">
+          <path d="M6.8 25.2A13 13 0 1 1 25.2 25.2" stroke="var(--rail)" strokeWidth="2.5" />
+          <path
+            d={`M16 3 A13 13 0 0 ${angle > 0 ? 1 : 0} ${16 + Math.sin(rad) * 13} ${16 - Math.cos(rad) * 13}`}
+            stroke="var(--ac)"
+            strokeWidth="2.5"
+          />
+          <circle cx="16" cy="16" r="9.2" fill="var(--top)" stroke="var(--rail)" strokeWidth="1.2" />
+          <path transform={'rotate(' + angle + ' 16 16)'} d="M16 8v6" stroke="currentColor" strokeWidth="2.2" />
+        </svg>
+        <input
+          type="range"
+          className="gain"
+          min="-1"
+          max="1"
+          step=".01"
+          value={state.pan}
+          disabled={state.locked}
+          aria-label={label + ' pan'}
+          aria-valuetext={amount ? value : 'Center'}
+          title="Drag to pan · Double-click to center"
+          onChange={(e) => {
+            if (!drag.current) update('pan', e.target.valueAsNumber)
+          }}
+          onDoubleClick={() => update('pan', 0)}
+          onPointerDown={(e) => {
+            if (!dial || e.button !== 0) return
+            e.preventDefault()
+            e.currentTarget.focus({ preventScroll: true })
+            e.currentTarget.setPointerCapture(e.pointerId)
+            drag.current = { x: e.clientX, y: e.clientY, amount }
+          }}
+          onPointerMove={(e) => {
+            const from = drag.current
+            if (!from || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+            const dx = e.clientX - from.x,
+              dy = from.y - e.clientY
+            const n = clamp(Math.round(from.amount + 1.5 * (Math.abs(dx) > Math.abs(dy) ? dx : dy)), -100, 100)
+            update('pan', Math.abs(n) < 4 ? 0 : n / 100)
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null
+          }}
+        />
+      </div>
+      <button
+        className="center"
+        onClick={() => update('pan', 0)}
+        disabled={!amount || state.locked}
+        aria-label={'Center ' + label + ' pan'}
+        title="Center pan"
+      >
+        <Icon name="restart" size={13} />
+        {value}
+      </button>
+    </div>
+  )
+}
 
-// Custom Slider Component (Horizontal/Vertical)
-const Slider = ({ value, min, max, onChange, orientation = 'horizontal', label, disabled }) => {
-    const barRef = useRef(null);
-
-    const handleInteraction = (clientPos) => {
-        if (disabled || !barRef.current) return;
-        const rect = barRef.current.getBoundingClientRect();
-
-        let percentage = 0;
-
-        if (orientation === 'vertical') {
-            const height = rect.height;
-            // Vertical: Bottom is 0, Top is 1
-            // clientY increases downwards.
-            // distance from bottom = rect.bottom - clientPos.y
-            const relativeY = Math.max(0, Math.min(height, rect.bottom - clientPos.y));
-            percentage = relativeY / height;
-        } else {
-            const width = rect.width;
-            // Horizontal: Left is 0, Right is 1
-            const relativeX = Math.max(0, Math.min(width, clientPos.x - rect.left));
-            percentage = relativeX / width;
-        }
-
-        // Map to min-max range
-        const newValue = min + percentage * (max - min);
-        onChange(newValue);
-    };
-
-    const handlePointerDown = (e) => {
-        e.preventDefault();
-        e.stopPropagation(); // Prevent drag from propagating to parent (like reordering)
-
-        const getPos = (ev) => orientation === 'vertical' ? { x: ev.clientX, y: ev.clientY } : { x: ev.clientX, y: ev.clientY };
-
-        handleInteraction(getPos(e));
-
-        const onPointerMove = (moveEvent) => {
-            handleInteraction(getPos(moveEvent));
-        };
-
-        const onPointerUp = () => {
-            window.removeEventListener('pointermove', onPointerMove);
-            window.removeEventListener('pointerup', onPointerUp);
-        };
-
-        window.addEventListener('pointermove', onPointerMove);
-        window.addEventListener('pointerup', onPointerUp);
-    };
-
-    // Calculate Styles
-    const range = max - min;
-    const normalized = (value - min) / range; // 0 to 1
-
-    const style = {};
-    if (orientation === 'vertical') {
-        style.height = `${normalized * 100}%`;
-        style.bottom = '0%';
-        style.width = '100%';
-    } else {
-        const crossesZero = min < 0 && max > 0;
-        if (crossesZero) {
-            const zeroNormalized = (0 - min) / range;
-            const start = Math.min(normalized, zeroNormalized);
-            const end = Math.max(normalized, zeroNormalized);
-            style.left = `${start * 100}%`;
-            style.width = `${(end - start) * 100}%`;
-        } else {
-            style.width = `${normalized * 100}%`;
-            style.left = '0%';
-        }
-        style.height = '100%';
-    }
-
-    return (
-        <div
-            className={`slider-wrapper ${orientation} ${disabled ? 'disabled' : ''}`}
-            title={`${label}: ${Math.round(value * 100)}%`}
+export default function StemRow({
+  stem,
+  state,
+  values,
+  update,
+  player,
+  seek,
+  loop,
+  prefs,
+  quiet,
+  remove,
+  download,
+}) {
+  const { openMenu } = useContextMenu()
+  const { label, type } = stemInfo(stem)
+  const menu = (x, y) =>
+    openMenu(x, y, [
+      { label: state.locked ? 'Unlock' : 'Lock', onClick: () => update('locked', !state.locked) },
+      { label: 'Download stem', onClick: () => download(stem) },
+      { label: 'Remove from mix', disabled: state.locked, onClick: () => remove(stem) },
+    ])
+  const mute = state.muted ? 'Unmute' : 'Mute'
+  return (
+    <div
+      className={'part stem-row' + (quiet ? ' quiet' : '') + (state.solo ? ' soloed' : '')}
+      data-stem={stem}
+      style={{ '--tone': tone(type) }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        menu(e.clientX, e.clientY)
+      }}
+    >
+      <button
+        className="pname flex"
+        title={stem}
+        aria-label={label + ' options'}
+        aria-haspopup="menu"
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect()
+          menu(box.left, box.bottom)
+        }}
+      >
+        {prefs.icons && (
+          <span className="glyph">
+            <Icon name={type === 'vocal' ? 'Vocals' : label} size={20} label={label + ' instrument'} />
+          </span>
+        )}
+        <span>{label}</span>
+        {state.locked && <LockIcon size={13} />}
+      </button>
+      <div className="ms">
+        <button
+          className="mute"
+          title={mute}
+          aria-label={mute + ' ' + label}
+          aria-pressed={state.muted}
+          disabled={state.locked}
+          onClick={() => update('muted', !state.muted)}
         >
-            <div
-                className="slider-track"
-                ref={barRef}
-                onPointerDown={handlePointerDown}
-            >
-                <div className="slider-track-bg" />
-                <div
-                    className="slider-fill"
-                    style={style}
-                />
-            </div>
-        </div>
-    );
-};
-
-const clampEffectiveVolume = (value) => {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return Math.min(Math.max(value, 0), 1);
-    }
-    return 0;
-};
-
-const clampPan = (value) => {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return Math.min(Math.max(value, -1), 1);
-    }
-    return 0;
-};
-
-const StemRow = ({
-    stem,
-    displayName,
-    sState = { vol: 0.5, pan: 0, muted: false, solo: false, locked: false },
-    audioUrl,
-    waveformPeaks,
-    onUpdate,
-    onRemove,
-    onDownload,
-    registerWaveSurfer,
-    visible = true,
-    audioContext,
-    effectiveVolume,
-    handleMouseDown,
-}) => {
-    // Use displayName if provided, otherwise use stem (filename)
-    const nameToShow = displayName || stem;
-    const containerRef = useRef(null);
-    const wsRef = useRef(null);
-    const pannerNodeRef = useRef(null);
-    const [isReady, setIsReady] = useState(false);
-    const stemNameRef = useRef(null);
-    const [shouldScroll, setShouldScroll] = useState(false);
-
-    const isUnified = stem.includes('.unified');
-
-    // Detect if text overflows container
-    useEffect(() => {
-        if (!stemNameRef.current || !visible) return;
-
-        const checkOverflow = () => {
-            const container = stemNameRef.current;
-            if (!container) return;
-
-            const scrollContent = container.querySelector('.stem-name-scroll');
-            if (!scrollContent) return;
-
-            // Measure content width
-            const containerWidth = container.offsetWidth;
-            const contentWidth = scrollContent.scrollWidth;
-
-            // Skip if layout hasn't been calculated yet
-            if (containerWidth === 0) {
-                return;
-            }
-
-            const needsScroll = contentWidth > containerWidth + 5; // Add 5px threshold
-
-            setShouldScroll(needsScroll);
-
-            // Calculate animation duration for consistent speed
-            // Speed: 30 pixels per second
-            if (needsScroll && scrollContent) {
-                const pixelsPerSecond = 30;
-                // The distance to scroll is exactly half the content width
-                // This makes the duplicate appear seamlessly as the original disappears
-                const distance = contentWidth / 2;
-                const duration = distance / pixelsPerSecond;
-                scrollContent.style.animationDuration = `${duration}s`;
-            }
-        };
-
-        // Check multiple times with increasing delays to catch when layout is ready
-        // More attempts for dynamically added stems
-        const timeout1 = setTimeout(checkOverflow, 50);
-        const timeout2 = setTimeout(checkOverflow, 150);
-        const timeout3 = setTimeout(checkOverflow, 300);
-        const timeout4 = setTimeout(checkOverflow, 600);
-        const timeout5 = setTimeout(checkOverflow, 1000);
-
-        return () => {
-            clearTimeout(timeout1);
-            clearTimeout(timeout2);
-            clearTimeout(timeout3);
-            clearTimeout(timeout4);
-            clearTimeout(timeout5);
-        };
-    }, [stem, isReady, visible]); // Check when stem, waveform ready state, or visibility changes
-
-    // ── WaveSurfer initialization ──
-    // Renders waveform from precomputed peaks (instant, ~15 KB) if available.
-    // Audio blob is loaded separately only when needed for playback.
-    useEffect(() => {
-        if (!containerRef.current || !audioContext) return;
-        // Need either peaks or audio to render anything
-        if (!waveformPeaks && !audioUrl) return;
-
-        const abortController = new AbortController();
-        let ws = null;
-        let mediaNode = null;
-        let pannerNode = null;
-
-        const initWaveSurfer = async () => {
-            try {
-                if (abortController.signal.aborted) return;
-
-                ws = WaveSurfer.create({
-                    container: containerRef.current,
-                    waveColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
-                    progressColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() + '5e',
-                    barWidth: 1,
-                    barGap: 1,
-                    barRadius: 2,
-                    barHeight: 0.75,
-                    responsive: true,
-                    height: 'auto',
-                    normalize: true,
-                    cursorWidth: 0,
-                    cursorColor: 'transparent',
-                    // Only use precomputed peaks when audio isn't available yet.
-                    // When audioUrl IS available, let WaveSurfer load audio normally
-                    // so the 'ready' event fires and playback registration works.
-                    ...(!audioUrl && waveformPeaks ? {
-                        peaks: waveformPeaks.peaks,
-                        duration: waveformPeaks.duration,
-                    } : {}),
-                });
-                wsRef.current = ws;
-
-                // Set up event listeners BEFORE loading
-                ws.on('ready', async () => {
-                    if (abortController.signal.aborted) return;
-
-                    try {
-                        if (audioUrl) {
-                            const mediaEl = ws.getMediaElement();
-
-                            // If your URLs are remote, this helps avoid CORS-related silence
-                            mediaEl.crossOrigin = 'anonymous';
-
-                            if (audioContext.state === 'suspended') {
-                                await audioContext.resume();
-                            }
-
-                            mediaNode = audioContext.createMediaElementSource(mediaEl);
-                            pannerNode = audioContext.createStereoPanner();
-                            pannerNodeRef.current = pannerNode;
-
-                            mediaNode.connect(pannerNode);
-                            pannerNode.connect(audioContext.destination);
-                        }
-
-                        setIsReady(true);
-                        ws.setVolume(0); // Mixer effects apply current settings once ready.
-                        registerWaveSurfer(stem, ws);
-
-                    } catch (err) {
-                        console.error('Audio graph setup failed:', stem, err);
-                    }
-                });
-
-                ws.on('error', (err) => {
-                    if (err.name === 'AbortError')
-                        return;
-                    console.error('WaveSurfer error:', stem, err);
-                });
-
-                if (waveformPeaks && !audioUrl) {
-                    // Peaks-only mode: render waveform from precomputed data.
-                    // No audio is loaded — this is instant and memory-friendly.
-                    // Don't register with parent (no audio to play/seek).
-                    setIsReady(true);
-                } else if (audioUrl) {
-                    // Full mode: load audio for playback (waveform from peaks or audio decode)
-                    await ws.load(audioUrl).catch((e) => {
-                        if (e.name !== 'AbortError') console.error('WaveSurfer load error:', stem, e);
-                    });
-                }
-
-                // Check if we were aborted during loading
-                if (abortController.signal.aborted) {
-                    if (mediaNode) mediaNode.disconnect();
-                    if (pannerNode) pannerNode.disconnect();
-                    if (pannerNodeRef.current === pannerNode) pannerNodeRef.current = null;
-                    if (ws) {
-                        if (ws.unAll)
-                            ws.unAll();
-                        ws.destroy();
-                    }
-                    return;
-                }
-
-            } catch (err) {
-                if (err.name === 'AbortError') {
-                    return;
-                } else if (err.name === 'EncodingError') {
-                    console.error(`Cannot decode ${stem}: The audio file may be corrupted or in an unsupported format.`, err);
-                } else if (err.name === 'NotReadableError') {
-                    console.error(`Cannot read ${stem}: File became inaccessible during loading.`, err);
-                } else {
-                    console.error('StemRow load error:', stem, err);
-                }
-            }
-        };
-
-        initWaveSurfer();
-
-        // Cleanup
-        return () => {
-            // 1. Abort any ongoing operations
-            abortController.abort();
-
-            // 2. Cleanup WaveSurfer instance
-            // Use a small timeout to ensure abort signal is processed
-            setTimeout(() => {
-                if (mediaNode) mediaNode.disconnect();
-                if (pannerNode) pannerNode.disconnect();
-                if (pannerNodeRef.current === pannerNode) pannerNodeRef.current = null;
-                if (ws) {
-                    if (ws.unAll)
-                        ws.unAll();
-                    ws.destroy();
-                }
-            }, 0);
-
-            wsRef.current = null;
-            setIsReady(false);
-
-            // 3. Update parent state
-            registerWaveSurfer(stem, null);
-        };
-    }, [audioUrl, waveformPeaks, stem, audioContext, registerWaveSurfer]);
-
-    // Handle Volume Updates from Parent (effective volume includes solo/mute/main logic)
-    useEffect(() => {
-        if (!wsRef.current) return;
-        const volume = clampEffectiveVolume(effectiveVolume);
-        wsRef.current.setVolume(volume);
-    }, [effectiveVolume, isReady]);
-
-    useEffect(() => {
-        if (!audioContext || !pannerNodeRef.current) return;
-        pannerNodeRef.current.pan.setValueAtTime(clampPan(sState?.pan), audioContext.currentTime);
-    }, [audioContext, sState?.pan, isReady]);
-
-    const panValue = clampPan(sState?.pan);
-    const panLabel = panValue < -0.05 ? `L${Math.round(Math.abs(panValue) * 100)}` : panValue > 0.05 ? `R${Math.round(panValue * 100)}` : 'C';
-
-    const handleDownload = () => {
-        if (onDownload) {
-            onDownload(stem);
-        }
-    };
-
-    const handleLockToggle = () => {
-        onUpdate('locked', !sState?.locked);
-    };
-
-    // Get the context menu functions
-    const { openMenu } = useContextMenu();
-
-    // Offer the same removal behavior as the row button, including its lock.
-    const handleContextMenu = (e) => {
-        e.preventDefault(); // Prevent default browser context menu
-
-        // Show the context menu at the click position
-        openMenu(
-            e.clientX,
-            e.clientY,
-            [
-                {
-                    label: 'Hide',
-                    onClick: () => onRemove(stem),
-                    disabled: !!sState?.locked,
-                }
-            ]
-        );
-    };
-    return (
-        <div
-            onContextMenu={handleContextMenu}
-            className={`stem-row ${sState?.muted ? 'is-muted' : ''} ${sState?.locked ? 'is-locked' : ''}`}
-            style={{ display: visible ? 'flex' : 'none' }}
+          <Icon name={state.muted ? 'off' : 'sound'} />
+          <span className="mobile-label">{mute}</span>
+        </button>
+        <button
+          className="solo"
+          title="Solo"
+          aria-label={'Solo ' + label}
+          aria-pressed={state.solo}
+          disabled={state.locked}
+          onClick={() => update('solo', !state.solo)}
         >
-            <div className="stem-controls-left">
-
-                {/* Column 1: Actions */}
-                <div className="ctl-col ctl-col-actions">
-                    <button
-                        className="icon-btn btn-remove"
-                        onClick={() => onRemove(stem)}
-                        title="Remove from Player"
-                        disabled={sState?.locked}
-                    >
-                        <XIcon size={16} />
-                    </button>
-
-                    <button
-                        className={`icon-btn ${sState?.locked ? 'active' : ''}`}
-                        onClick={handleLockToggle}
-                        title={sState?.locked ? "Unlock" : "Lock"}
-                    >
-                        {sState?.locked ? <LockIcon size={14} /> : <UnlockIcon size={14} />}
-                    </button>
-
-                    <button
-                        className="icon-btn"
-                        onClick={handleDownload}
-                        title="Download Stem"
-                        disabled={sState?.locked}
-                    >
-                        <DownloadIcon size={16} />
-                    </button>
-                </div>
-
-                {/* Column 2: Info & Icon & Solo */}
-                <div className="ctl-col ctl-col-center">
-                    <div className={`row-stem-name ${shouldScroll ? 'should-scroll' : ''}`} ref={stemNameRef} title={nameToShow}>
-                        <div className="stem-name-scroll">
-                            <span className="stem-name-text">
-                                {nameToShow}
-                                {isUnified && <span className="tag-unified">U</span>}
-                            </span>
-                            {shouldScroll && (
-                                <span className="stem-name-text stem-name-duplicate">
-                                    {nameToShow}
-                                    {isUnified && <span className="tag-unified">U</span>}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                    <div className="stem-icon-container">
-                        <img src={getStemIcon(stem)} className="stem-type-icon-large" />
-                    </div>
-
-                    <button
-                        className={`icon-btn btn-solo ${sState?.solo ? 'active' : ''}`}
-                        onClick={() => onUpdate('solo', !sState?.solo)}
-                        title="Solo"
-                        disabled={sState?.locked}
-                    >
-                        <SoloIcon size={16} />
-                    </button>
-
-                    <div className="pan-control">
-                        <div className="pan-control-header">
-                            <span className="pan-label">Pan</span>
-                            <span className="pan-value">{panLabel}</span>
-                        </div>
-                        <Slider
-                            value={panValue}
-                            min={-1}
-                            max={1}
-                            orientation="horizontal"
-                            onChange={(val) => onUpdate('pan', val)}
-                            label={`Pan ${panLabel}`}
-                            disabled={sState?.locked}
-                        />
-                    </div>
-                </div>
-
-                {/* Column 3: Mix (Slider + Mute) */}
-                <div className="ctl-col ctl-col-mix">
-                    <Slider
-                        value={sState?.vol ?? 0.5}
-                        min={0}
-                        max={1}
-                        orientation="vertical"
-                        onChange={(val) => onUpdate('vol', val)}
-                        label="Volume"
-                        disabled={sState?.locked}
-                    />
-
-                    <button
-                        className={`icon-btn btn-mute ${sState?.muted ? 'active' : ''}`}
-                        onClick={() => onUpdate('muted', !sState?.muted)}
-                        title={sState?.muted ? "Unmute" : "Mute"}
-                        disabled={sState?.locked}
-                    >
-                        {sState?.muted ? <MuteIcon size={16} /> : <VolumeIcon size={16} />}
-                    </button>
-                </div>
-
-            </div>
-
-            <div className="waveform-wrapper"
-                onPointerDown={handleMouseDown}
-            >
-                <div ref={containerRef} className="waveform-container" />
-                {!isReady && <div className="loading-overlay">Loading Waveform...</div>}
-                {sState?.locked && <div className="locked-overlay" title="Stem is locked" />}
-            </div>
-        </div>
-    );
-};
-
-export default StemRow;
+          <Icon name="phones" />
+          <span className="mobile-label">Solo</span>
+        </button>
+      </div>
+      <label className="fader">
+        <span className="mobile-label">Volume</span>
+        <input
+          type="range"
+          className="gain"
+          min="0"
+          max="1"
+          step=".01"
+          value={state.vol}
+          disabled={state.locked}
+          style={{ '--fill': state.vol * 100 + '%' }}
+          aria-label={label + ' volume'}
+          onChange={(e) => update('vol', e.target.valueAsNumber)}
+        />
+        <output>{Math.round(state.vol * 100)}%</output>
+      </label>
+      <Pan label={label} dial={prefs.pan === 'Dial'} state={state} update={update} />
+      <div className="wave track waveform-wrapper">
+        <Wave values={values} part bars={215} />
+        {loop && <div className="window" />}
+        <div className="cursor row-playhead" />
+        <Seek label={'Seek on ' + label + ' waveform'} player={player} seek={seek} />
+      </div>
+    </div>
+  )
+}

@@ -7,8 +7,6 @@ const { Desktop } = require('./support/desktop.cjs');
 const { serveAudio } = require('./support/audio-server.cjs');
 const liveUrl = process.env.E2E_SONG_URL || (process.env.E2E_LIVE_YOUTUBE === '1'
   ? 'https://www.youtube.com/watch?v=433S3tuuB94' : null);
-const fourStemLabel = 'Separates audio into 4 stems (vocals, drums, bass, other)';
-const sixStemLabel = 'Separates audio instruments (drums, bass, guitar, piano, other)';
 
 async function fingerprint(file) {
   const stat = await fs.stat(file);
@@ -37,16 +35,21 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
             submissionResponse = response;
           }
         });
-        await page.getByRole('link', { name: 'Split New Track' }).click();
-        await page.getByRole('button', { name: 'Song URL', exact: true }).click();
-        await page.getByRole('textbox', { name: 'Song URL' }).fill(sourceUrl);
-        await page.getByText('Advanced separation', { exact: true }).click();
-        await expect(page.getByRole('checkbox')).toHaveCount(6);
-        for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.uncheck();
-        // Selection order ensures a completed prefix exists before interruption.
-        await page.getByRole('checkbox', { name: fourStemLabel, exact: true }).check();
-        await page.getByRole('checkbox', { name: sixStemLabel, exact: true }).check();
-        await page.getByRole('button', { name: 'Process Track', exact: true }).click();
+        await page.getByRole('button', { name: 'Add song', exact: true }).click();
+        await page.getByRole('button', { name: 'Song link', exact: true }).click();
+        await page.getByRole('textbox', { name: 'Song link' }).fill(sourceUrl);
+        await page.getByRole('button', { name: 'Use link' }).click();
+        // Run the mixer preset first, then interrupt the instrumental split.
+        await page.getByRole('button', { name: 'Four parts', exact: true }).click();
+        await page.getByRole('button', { name: 'Extra parts' }).click();
+        await page.getByRole('checkbox', { name: 'Instrumental', exact: true }).check();
+        await expect(page.locator('.song-review .part-list span')).toHaveCount(4);
+        await expect(page.locator('.preview-heading')).toContainText('2 separations · 6 files');
+        await page.getByRole('button', { name: 'Separate song', exact: true }).click();
+        if (!liveUrl) {
+          await expect(page.locator('.job-estimate')).toHaveText('Four parts · Pass 1 of 2', { timeout: 60_000 });
+          await page.screenshot({ path: info.outputPath('advanced-progress.png') });
+        }
       });
 
       await test.step('kill the backend during real inference after the first module completes', async () => {
@@ -61,7 +64,7 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
             const [first, second] = snapshot.batches;
             if (first?.state === 'completed' && second?.state === 'running' && second.progress > 0 && second.progress < 95) {
               expect(first.module_id).toBe('htdemucs_4s');
-              expect(second.module_id).toBe('htdemucs_6s');
+              expect(second.module_id).toBe('vocal_instrumental');
               interrupted = snapshot;
               await desktop.stop(desktop.backend); // Forced termination, not a DB edit or graceful completion.
               break;
@@ -71,7 +74,7 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
         }
         expect(interrupted, 'Never reached a running second batch with nonzero progress').toBeTruthy();
         await desktop.closeApp();
-        const database = await desktop.database();
+        const database = await desktop.database({ afterCrash: true });
         expect(database.processing_jobs[0].state).toBe('running');
         expect(database.processing_batches[0].state).toBe('completed');
         expect(database.processing_batches[1].state).toBe('running');
@@ -126,8 +129,7 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
           for (const table of Object.values(database)) expect(table).toHaveLength(0);
           await expect(fs.stat(projectPath)).rejects.toMatchObject({ code: 'ENOENT' });
           expect(await desktop.snapshot()).toBeNull();
-          await desktop.page.getByRole('link', { name: 'Library', exact: true }).click();
-          await expect(desktop.page.getByText('No tracks found.', { exact: true })).toBeVisible();
+          await expect(desktop.page.getByRole('heading', { name: 'No songs yet', exact: true })).toBeVisible();
         });
       } else {
         await test.step('wait for completion and verify preserved or regenerated outputs', async () => {
@@ -158,7 +160,7 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
             }
           }
           for (const batch of completed.processing_batches) {
-            expect(batch.output_paths).toHaveLength(batch.module_id === 'htdemucs_4s' ? 4 : 6);
+            expect(batch.output_paths).toHaveLength(batch.module_id === 'htdemucs_4s' ? 4 : 2);
             for (const relative of batch.output_paths) {
               expect((await fs.stat(path.join(projectPath, relative))).size).toBeGreaterThan(0);
               const waveform = path.join(projectPath, 'waveforms', `${path.parse(relative).name}.json`);
@@ -167,10 +169,15 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
           }
           await fs.writeFile(info.outputPath('completed.json'), JSON.stringify(completed, null, 2));
           await expect(desktop.page.getByRole('dialog', { name: 'Recover interrupted processing?' })).toHaveCount(0);
-          await desktop.page.getByRole('link', { name: 'Library', exact: true }).click();
-          await expect(desktop.page.locator('.track-card')).toHaveCount(1);
-          await desktop.page.locator('.track-card').click();
+          await expect(desktop.page.getByRole('button', { name: /^Open mix/ })).toHaveCount(1);
+          await expect(desktop.page.locator('.job.finished .part-list span')).toHaveCount(5);
+          await expect(desktop.page.locator('.job.finished .part-list')).toContainText('Instrumental');
+          await expect(desktop.page.locator('.job.finished .part-list small')).toHaveCount(1);
+          await desktop.page.screenshot({ path: info.outputPath('advanced-ready.png') });
+          await desktop.page.getByRole('button', { name: /^Open mix/ }).click();
           await expect(desktop.page).toHaveURL(new RegExp(`/library/${interrupted.job.project_id}$`));
+          await expect(desktop.page.locator('.stem-row')).toHaveCount(4);
+          await expect(desktop.page.locator('.stem-row[data-stem*="_htdemucs."]')).toHaveCount(4);
         });
       }
       expect(desktop.rendererErrors).toEqual([]);

@@ -1,28 +1,30 @@
 :root {
-  --bg-main: #121212;
-  --bg-sidebar: #0a0a0a;
-  --bg-panel: #242424;
-  --bg-hover: #333333;
-
-  --primary: #7c4dff;
-  --primary-hover: #6e3ae2;
-  --accent: #00f2ff;
-  --needle: #ffab40;
-
-  --text-main: #ffffff;
-  --text-sub: #c0c0c0;
-  --text-muted: #9499b8;
-  --text-dim: #777777;
-
-  --border: #333333;
-  --border-light: #444444;
-
-  --danger: #cf6679;
-  --success: #03dac6;
-
-  --sidebar-width: 240px;
-  --header-height: 64px;
+  color-scheme: light dark;
+  --bg-main: light-dark(#fcfcfe,#15161b);
+  --bg-panel: light-dark(white,#1d1e27);
+  --bg-sidebar: var(--bg-panel);
+  --bg-hover: light-dark(#efeff5,#2b2c36);
+  --primary: light-dark(#c04038,#ff9987);
+  --on-primary: light-dark(white,#1a1230);
+  --primary-soft: color-mix(in srgb,var(--primary) 14%,var(--bg-panel));
+  --primary-hover: color-mix(in srgb,var(--primary) 89%,var(--text-main));
+  --primary-rgb: 255,153,135;
+  --accent: var(--primary);
+  --text-main: light-dark(#1d1c29,#f5f4fc);
+  --text-sub: light-dark(#605f72,#abaabb);
+  --text-muted: var(--text-sub);
+  --text-dim: var(--text-sub);
+  --needle: var(--text-main);
+  --border: light-dark(#e4e3ec,#33343e);
+  --border-light: light-dark(#dcdce9,#3b3c4a);
+  --danger: light-dark(#b82e36,#ff9499);
+  --success: light-dark(#067452,#99c5ae);
 }
+button:not(:disabled), select, summary, input[type=checkbox], input[type=color] {cursor:pointer}
+dialog {margin:auto; color:var(--text-main); background:var(--bg-panel); border:1px solid var(--border); border-radius:15px; padding:20px; max-width:calc(100vw - 24px); max-height:90dvh}
+dialog::backdrop {background:light-dark(#14132255,#09090eba)}
+.project-state-screen {padding:60px; text-align:center}
+.main-route-content > .loader {margin:auto}
 
 * {
   margin: 0;
@@ -37,24 +39,26 @@ body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   overflow: hidden;
   /* App-like feel */
-  height: 100vh;
+  height: 100dvh;
 }
 
 /* Layout Infrastructure */
 .app-container {
   display: flex;
-  height: 100vh;
+  flex-direction: column;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
 }
 
 .main-content {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-main);
   padding: 0;
-  overflow-y: auto;
   position: relative;
 }
 
@@ -69,11 +73,16 @@ body {
 
 .main-route-content {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow-y: auto;
   pointer-events: auto;
 }
+
+.main-route-content[hidden] {display: none}
+.main-route-content > .studio:not(.utility-nav) {min-height: 0; flex: 1 0 auto}
 
 .main-content--locked .main-route-content,
 .main-content--locked .current-processing {
@@ -115,7 +124,7 @@ body {
 
 .btn-primary {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
 }
 
 .btn-primary:hover {
@@ -180,35 +189,6 @@ body {
   }
 }
 
-/* Range Inputs (Sliders) */
-input[type=range] {
-  -webkit-appearance: none;
-  background: transparent;
-}
-
-input[type=range]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  height: 16px;
-  width: 16px;
-  border-radius: 50%;
-  background: var(--text-main);
-  cursor: pointer;
-  margin-top: -6px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-}
-
-input[type=range]::-webkit-slider-runnable-track {
-  width: 100%;
-  height: 4px;
-  cursor: pointer;
-  background: var(--border);
-  border-radius: 2px;
-}
-
-input[type=range]:focus {
-  outline: none;
-}
-
 /* Animations */
 .fade-in {
   animation: fadeIn 0.3s ease-out forwards;
@@ -225,3 +205,15 @@ input[type=range]:focus {
     transform: none;
   }
 }
+
+button, input, select { font-family: inherit; }
+button, a, input, summary, select { -webkit-tap-highlight-color: transparent; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+
+
+
+
+.btn { font-size: 12px; padding: 10px 14px; border-radius: 6px; transition: background .15s, color .15s; text-decoration: none; justify-content: center; }
+.btn-primary:hover { transform: none; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

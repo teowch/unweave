@@ -1,78 +1,140 @@
-.upload-view {
-    flex: 1;
+.studio.adding .importer {
+  --edge: clamp(12px, 3vw, 24px);
+}
+.studio .demo-song {margin-top: 16px}
+.studio .link-entry input {border: 1px solid var(--line)}
+.studio .review-footer {flex-wrap: wrap}
+.studio .song-review .chosen-song .small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.separation-review {margin-top: 24px}
+.studio .separation-review h3 {margin: 0; font-size: 14px}
+.studio .preview-heading {margin-bottom: 10px; flex-wrap: wrap; row-gap: 4px}
+.studio .preview-heading [role="status"]:empty {display: none}
+.separation-panel {
+  padding: 6px 6px 0;
+  border-radius: 14px;
+  background: var(--stage);
+  border: 1px solid var(--line);
+}
+.studio .separation-panel .switch button {
+  flex: 1 1 0;
+  min-height: 34px;
+  padding-inline: 8px;
+  white-space: normal;
+  line-height: 1.25;
+}
+.studio .separation-panel .switch button[aria-pressed=true] {
+  background: var(--top);
+  box-shadow: 0 1px 4px #11112524;
+  font-weight: 650;
+}
+.studio .separation-review .part-list {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  gap: 0;
+  padding: 20px 0;
+}
+.studio .separation-review .part-list span {
+  justify-content: center;
+  min-width: 0;
+  padding: 0 5px;
+  font-size: 13px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  border-radius: 0;
+  background: transparent;
+}
+.studio .separation-review .part-list span + span {border-left: 1px solid var(--line)}
+.studio .separation-review .unavailable {padding: 18px; color: var(--mute); font-size: 13px}
+.studio .extras-header {
+  margin-inline: 10px;
+  border-top: 1px solid var(--line);
+  gap: 0;
+}
+.studio .extras-header .extras-trigger {
+  flex: 1;
+  justify-content: flex-start;
+  min-height: 46px;
+  padding: 0;
+  border-radius: 0;
+}
+.studio .extras-header .extras-trigger:hover {background: transparent; color: var(--ac)}
+.extras-trigger[aria-expanded=true] svg {transform: rotate(90deg)}
+.studio .extras-header .clear-extras {font-size: 12px; color: var(--sub); padding-inline: 8px}
+.studio .extra-choices {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr 1fr 0.72fr;
+  gap: 12px;
+  margin: 0 14px;
+  padding-bottom: 12px;
+}
+.studio .extra-choices .split-choice {
+  gap: 10px;
+  align-items: flex-start;
+  padding-block: 8px;
+  min-height: 35px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.studio .extra-choices .split-choice strong {font-weight: 500; text-wrap: balance}
+.studio .extra-choices .split-choice:has(:enabled):hover {color: var(--ac)}
+.studio .extra-choices .split-choice:has(:disabled) {color: var(--sub); cursor: default}
+.studio .extra-choices .split-choice input {width: 16px; height: 16px; cursor: inherit}
+.studio .extra-choices .split-choice small:not(.split-reason) {display: none}
+.studio .extra-choices .split-reason {display: block; font-size: 12px; color: var(--ac); margin-top: 2px}
+.extra-outputs {
+  display: flex;
+  gap: 14px;
+  margin-top: 14px;
+  align-items: baseline;
+}
+.studio .extra-outputs h3 {flex: none; font-size: 13px}
+.extra-outputs > div {color: var(--sub); font-size: 13px; line-height: 1.6}
+.extra-outputs span {display: inline-block}
+.extra-outputs span:not(:last-child)::after {content: '·'; margin-inline: 7px}
+@media (max-height: 720px) {
+  .studio .song-review .chosen-song {padding: 10px 14px; gap: 14px}
+  .studio .chosen-song .art {height: 60px; width: 60px}
+  .studio .separation-review {margin-top: 14px}
+  .studio .preview-heading {margin-bottom: 7px}
+  .studio .separation-panel .switch button {min-height: 30px}
+  .studio .separation-review .part-list {padding-block: 12px}
+  .studio .extras-header .extras-trigger {min-height: 36px}
+  .studio .extra-choices {padding: 0 0 8px}
+  .studio .extra-choices .split-choice {min-height: 30px; padding-block: 6px}
+  .extra-outputs {margin-top: 9px}
+  .studio .review-footer {margin-top: 12px}
+}
+@media (max-height: 640px) and (min-width: 720px) {
+  .studio.adding .importer {padding-bottom: 10px}
+  .studio .song-review .chosen-song {padding-block: 7px}
+  .studio .song-review #uw-song-name {margin-block: 3px}
+  .studio .separation-review {margin-top: 10px}
+  .studio .separation-review .part-list {padding-block: 9px}
+  .studio .separation-review .part-list span {flex-direction: row; gap: 5px}
+  .studio .separation-review .part-list span svg {width: 17px}
+}
+@container (max-width: 640px) {
+  .studio .separation-panel .switch button {padding-inline: 5px}
+  .studio .separation-review .part-list {
     display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: clamp(1rem, 3vw, 2.5rem);
+    flex-wrap: wrap;
+    gap: 14px 0;
+  }
+  .studio .separation-review .part-list span {flex: 1 1 30%; flex-direction: column}
+  .studio .separation-review .part-list span + span {border-left: 0}
+  .studio .separation-review .part-list:has(:nth-child(4):last-child) span {flex-basis: 50%}
+  .extra-outputs {flex-direction: column; gap: 4px}
 }
-.upload-card {
-    background: var(--bg-panel);
-    border: 1px solid var(--border-light);
-    border-radius: 16px;
-    padding: clamp(1.25rem, 3vw, 2.5rem);
-    width: 100%;
-    max-width: 920px;
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-    min-width: 0;
+@container (max-width: 700px) {
+  .studio .extra-choices {grid-auto-flow: row; gap: 0}
 }
-.upload-card h2 { font-size: 1.8rem; margin-bottom: .5rem; overflow-wrap: anywhere; }
-.upload-card .subtitle { color: var(--text-sub); line-height: 1.6; }
-.upload-card .mode-switcher { display: flex; gap: .5rem; margin-bottom: 1rem; }
-.upload-card .switcher-btn {
-    padding: .65rem 1rem; border: 1px solid var(--border-light);
-    background: var(--bg-main); color: var(--text-sub); border-radius: 8px; cursor: pointer;
-}
-.upload-card .switcher-btn.active { background: var(--primary); color: white; border-color: var(--primary); }
-.upload-card .drop-zone {
-    border: 2px dashed var(--border-light); border-radius: 12px; padding: 1.5rem;
-    position: relative; background: var(--bg-main); text-align: center;
-}
-.upload-card .drop-zone.drag-active, .upload-card .drop-zone:focus-within { border-color: var(--primary); }
-.upload-card .drop-zone.has-file { border-style: solid; }
-.upload-card .hidden-input {
-    position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer;
-}
-.upload-card .drop-zone label { display: block; pointer-events: none; }
-.upload-card .placeholder, .upload-card .file-selected { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
-.upload-card .icon { font-size: 1.5rem; }
-.upload-card .filename { overflow-wrap: anywhere; max-width: 100%; }
-.upload-card .sub, .upload-card .change-text { color: var(--text-sub); font-size: .9rem; }
-.upload-card .styled-input {
-    width: 100%; padding: 1rem; border: 1px solid var(--border-light); border-radius: 8px;
-    background: var(--bg-main); color: var(--text-main); font: inherit;
-}
-.upload-card .styled-input::placeholder { color: var(--text-sub); }
-.upload-card .processing-options h3 { font-size: 1.1rem; margin-bottom: 1rem; }
-.upload-card .separation-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
-.upload-card .separation-preset {
-    display: flex; flex-direction: column; gap: .6rem; padding: 1rem;
-    background: var(--bg-main); color: var(--text-main); border: 2px solid var(--border-light);
-    border-radius: 10px; text-align: left; cursor: pointer; font: inherit; min-width: 0;
-}
-.upload-card .separation-preset[aria-pressed="true"] { border-color: var(--primary); background: #302742; }
-.upload-card .separation-preset > span { color: var(--text-sub); font-size: .9rem; line-height: 1.5; }
-.upload-card .separation-preset strong { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.upload-card .preset-default { color: var(--text-sub); font-size: .75rem; font-weight: 400; }
-.upload-card button:disabled, .upload-card input:disabled { opacity: .55; cursor: not-allowed; }
-.upload-card button:focus-visible, .upload-card input:focus-visible, .upload-card summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.upload-card .selection-summary { color: var(--text-sub); margin: 1rem 0; line-height: 1.5; }
-.upload-card .advanced-separation { border-top: 1px solid var(--border-light); padding-top: 1rem; }
-.upload-card .advanced-separation summary { cursor: pointer; padding: .25rem 0; }
-.upload-card .advanced-separation p { color: var(--text-sub); margin: 1rem 0; line-height: 1.5; }
-.upload-card .modules-list { display: flex; flex-direction: column; gap: 1rem; }
-.upload-card .module-category-title { font-size: .9rem; color: var(--text-sub); margin-bottom: .5rem; }
-.upload-card .module-checkbox { display: flex; align-items: center; gap: .7rem; padding: .5rem 0; cursor: pointer; }
-.upload-card .module-checkbox input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--primary); }
-.upload-card .module-checkbox span { line-height: 1.4; }
-.upload-card .actions { display: flex; justify-content: flex-end; }
-.upload-card .btn-large { padding: .9rem 1.5rem; min-width: 180px; justify-content: center; }
-.upload-card .error-banner { padding: 1rem; border: 1px solid var(--danger); border-radius: 8px; color: #ffb4c0; overflow-wrap: anywhere; }
-.upload-card .processing-header { display: flex; flex-direction: column; gap: .6rem; }
-.upload-card .processing-badge { color: var(--text-sub); }
-.upload-card .progress-section { display: flex; flex-direction: column; gap: .75rem; }
-@media (max-width: 1050px) {
-    .upload-card .separation-presets { grid-template-columns: 1fr; }
-    .upload-card .separation-preset { gap: .3rem; padding: .8rem 1rem; }
+@media (pointer: coarse) {
+  .studio .extra-choices .split-choice, .studio .extras-header .extras-trigger {min-height: 44px}
 }

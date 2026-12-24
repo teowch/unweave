@@ -1,0 +1,150 @@
+dialog.parts-dialog {
+  width: 476px;
+  max-height: min(90dvh, calc(100dvh - 32px));
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 22px 66px #0003;
+}
+.studio.parts-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(min(90dvh, 100dvh - 32px) - 2px);
+  background: var(--top);
+  --pad: clamp(14px, 4vw, 22px);
+}
+.parts-heading, .parts-footer, .part-choice, .part-choice label, .split-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.parts-heading, .parts-footer {
+  flex: none;
+  padding: 15px var(--pad);
+}
+.parts-heading {
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.parts-panel .parts-heading h2 {
+  flex: 1;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -.45px;
+  outline: none;
+}
+.parts-panel .icon, .parts-panel .download-original {color: var(--sub)}
+.parts-panel .icon:hover, .parts-panel .download-original:hover {color: var(--ink)}
+.parts-panel .icon:first-child, .parts-panel .download-original {margin-left: -9px}
+.parts-panel .icon:last-child {margin-right: -7px}
+.parts-panel .more-parts {color: var(--ac); border-color: var(--line)}
+.parts-panel .more-parts:hover:not(:disabled) {background: var(--tint)}
+.studio .compare-separations {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  min-height: 26px;
+  border-radius: 4px;
+  color: var(--ac);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.studio .compare-separations:hover {text-decoration: underline; text-underline-offset: 3px}
+.studio .compare-separations:focus-visible {outline: 2px solid var(--ac); outline-offset: 2px}
+.parts-panel .parts-body {
+  min-height: 0;
+  padding: 4px var(--pad);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.parts-panel .part-choice + .part-choice, .parts-panel .split-choice + .split-choice {
+  border-top: 1px solid var(--line);
+}
+.parts-panel .part-choice {gap: 8px}
+.parts-panel .part-choice label, .parts-panel .split-choice {
+  min-height: 50px;
+  min-width: 0;
+  flex: 1;
+  padding-block: 9px;
+  cursor: pointer;
+}
+.parts-panel label:has(input:disabled) {cursor: default; color: var(--sub)}
+:is(.parts-panel, .extra-choices) input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--ac);
+}
+@media (forced-colors: none) {
+  :is(.parts-panel, .extra-choices) input[type="checkbox"] {
+    appearance: none;
+    border: 1.5px solid var(--sub);
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+  }
+  :is(.parts-panel, .extra-choices) input[type="checkbox"]:checked {
+    background: var(--ac);
+    border-color: var(--ac);
+  }
+  :is(.parts-panel, .extra-choices) input[type="checkbox"]:checked::after {
+    content: '';
+    width: 9px;
+    height: 5px;
+    border: solid var(--on);
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}
+.parts-panel strong {font-size: 14px; font-weight: 550; overflow-wrap: anywhere}
+.parts-panel .part-choice label:has(input:not(:checked)) strong {color: var(--sub)}
+.parts-panel .part-choice label:hover:has(input:enabled) strong,
+.parts-panel .split-choice:hover:has(input:enabled) strong {color: var(--ac)}
+.parts-panel .part-choice small {font-size: 12px; color: var(--ac); line-height: 1.1}
+.parts-panel select {
+  max-width: 34%;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  background: var(--top);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.parts-panel select:focus-visible {outline: 2px solid var(--ac); outline-offset: 2px}
+.parts-panel .parts-footer {
+  border-top: 1px solid var(--line);
+  color: var(--sub);
+  font-size: 13px;
+}
+.parts-panel .solid {min-width: 78px; min-height: 36px}
+.parts-panel .parts-body > p, .parts-panel .parts-notice {
+  font-size: 13px;
+  color: var(--sub);
+  padding-block: 12px;
+}
+.parts-panel .parts-notice {padding: 8px var(--pad)}
+.parts-panel .parts-notice[role="alert"] {color: var(--danger)}
+.parts-panel .split-choice strong {display: block}
+.parts-panel .split-choice small {display: block; font-size: 12.5px; color: var(--sub); margin-top: 3px}
+.parts-panel .split-choice:has(input:disabled:checked) small {color: var(--ac)}
+.parts-panel .separation-progress {padding-top: 24px; padding-bottom: 8px}
+.parts-panel .separation-progress div {display: flex; justify-content: space-between}
+.parts-panel progress {display: block; width: 100%; margin-top: 12px; height: 8px; accent-color: var(--ac)}
+@media (pointer: coarse) {
+  .parts-panel .icon {min-width: 44px}
+  .parts-panel .part-choice label {min-height: 56px}
+}
+@container (max-width: 380px) {
+  .parts-panel .parts-heading:has(.compare-separations) {flex-wrap: wrap}
+  .parts-panel .compare-separations {order: 1; flex-basis: 100%; justify-content: center}
+  .parts-panel .parts-footer, .parts-panel .part-choice label {gap: 6px}
+  .parts-panel .part-choice label > span, .parts-panel .download-original svg {display: none}
+  .parts-panel .download-original {padding-inline: 6px}
+  .parts-panel .solid {min-width: 0}
+  .parts-panel .parts-heading h2 {font-size: 17px}
+}
+.studio .parts-status {color: var(--ac); font-variant-numeric: tabular-nums}

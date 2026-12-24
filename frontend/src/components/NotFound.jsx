@@ -8,10 +8,9 @@ const NotFound = () => {
     return (
         <div className="not-found-container">
             <h1>404</h1>
-            <h2>Page Not Found</h2>
-            <p>The page or track you are looking for does not exist.</p>
+            <p>This link no longer leads to an available page or song.</p>
             <button className="primary-btn" onClick={() => navigate('/library')}>
-                Go to Library
+                Go to Songs
             </button>
         </div>
     );

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="glaze" x1=".15" y1="0" x2=".8" y2="1">
+      <stop stop-color="white" stop-opacity=".09"/>
+      <stop offset=".42" stop-color="white" stop-opacity="0"/>
+      <stop offset="1" stop-color="black" stop-opacity=".14"/>
+    </linearGradient>
+  </defs>
+  <rect x=".6" y=".6" width="98.8" height="98.8" rx="24" fill="#202020"/>
+  <rect x=".6" y=".6" width="98.8" height="98.8" rx="24" fill="url(#glaze)" stroke="white" stroke-opacity=".26" stroke-width="1.2"/>
+  <svg x="13" y="13" width="74" height="74" viewBox="0 0 212 180">
+    <path fill="white" d="M94 91C101 46 124 19 169 12C188 9 201 6 210 0Q212-1 212 2V24C212 42 201 50 173 54C139 58 116 68 96 92Q93 95 94 91ZM3 12H64Q67 12 67 15V112C67 127 79 133 87 121C102 98 123 86 158 81C182 78 198 73 210 62Q212 60 212 63V78C212 106 192 114 144 116C141 155 116 180 75 180C29 180 0 153 0 108V15Q0 12 3 12Z"/>
+  </svg>
+</svg>

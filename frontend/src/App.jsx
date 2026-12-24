@@ -1,25 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { acknowledgeProcessing, discardProcessing, getActiveJob, getHistory, getProject, isElectron, recoverProcessing, unifyStems } from './services/api'
+import { acknowledgeProcessing, discardProcessing, getActiveJob, getHistory, getProject, isElectron, recoverProcessing } from './services/api'
 import { createSSEConnection } from './services/sse'
 import './App.css'
 
-import Sidebar from './components/Sidebar/Sidebar'
+import { initialPresetStems } from './services/moduleSelection'
+import { useSeparationQueue } from './hooks/useSeparationQueue'
+import { applyPreferences, applyTheme, defaults, read, save } from './services/studio'
+import Header, { PageHeader } from './components/common/Header'
+import Preferences from './components/SettingsView/Preferences'
+import './studio.css'
 import UploadView from './components/UploadView/UploadView'
 import LibraryView from './components/LibraryView/LibraryView'
 import EditorView from './components/EditorView/EditorView'
 import ModelsView from './components/ModelsView/ModelsView'
-import SettingsView from './components/SettingsView/SettingsView'
+import SystemView from './components/SettingsView/SettingsView'
 import SetupView from './components/SetupView/SetupView'
 import NotFound from './components/NotFound'
 import { ContextMenuProvider } from './components/ContextMenu/ContextMenuProvider'
-import CurrentProcessing from './components/CurrentProcessing/CurrentProcessing'
 import RecoveryPrompt from './components/RecoveryPrompt/RecoveryPrompt'
 
 const CONSISTENCY_RETRY_MS = 1500
 const ACTIVE_JOB_HYDRATION_ATTEMPTS = 6
 const ACTIVE_JOB_HYDRATION_DELAY_MS = 250
+
 const RECOVERY_STATES = new Set(['awaiting_recovery', 'recovering', 'interrupted'])
+
+function UtilityPage({ title, back = 'Songs', children }) {
+  return (
+    <>
+      <div className="studio utility-nav">
+        <PageHeader title={title} back={back} />
+      </div>
+      {children}
+    </>
+  )
+}
 
 const normalizeActiveJobSnapshot = (snapshot) => {
   if (!snapshot?.job) {
@@ -52,6 +68,7 @@ const normalizeActiveJobSnapshot = (snapshot) => {
     currentStep,
     overallProgress,
     isFinished: snapshot.job.state === 'completed',
+    canCancel: !!snapshot.can_cancel,
   }
 }
 
@@ -78,9 +95,8 @@ const ProjectStateScreen = ({ title, message, isRetrying = false }) => (
   </div>
 )
 
-const EditorRoute = ({ onUnify, onProjectUpdated }) => {
+const EditorRoute = ({ onProjectUpdated, prefs, status, checkProcessing, dismissCompleted, suspended }) => {
   const { id } = useParams()
-  const navigate = useNavigate()
   const [track, setTrack] = useState(null)
   const [loadingProject, setLoadingProject] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -187,26 +203,32 @@ const EditorRoute = ({ onUnify, onProjectUpdated }) => {
     }
   }, [consistencyMessage, id, loadProject])
 
-  if (loadingProject) return <div className="loader"></div>
+  if (loadingProject) return <UtilityPage title="Mix"><div className="loader" /></UtilityPage>
   if (consistencyMessage) {
     return (
-      <ProjectStateScreen
-        title="Checking Project Consistency"
-        message={consistencyMessage}
-        isRetrying={true}
-      />
+      <UtilityPage title="Mix">
+        <ProjectStateScreen
+          title="Checking Project Consistency"
+          message={consistencyMessage}
+          isRetrying={true}
+        />
+      </UtilityPage>
     )
   }
-  if (notFound) return <NotFound />
-  if (!track) return <div className="loader"></div>
+  if (notFound) return <UtilityPage title="Song not found"><NotFound /></UtilityPage>
+  if (!track) return <UtilityPage title="Mix"><ProjectStateScreen title="Could not open this song" /></UtilityPage>
 
   return (
     <EditorView
+      key={id}
       track={track}
-      onBack={() => navigate('/library')}
+      prefs={prefs}
+      status={status}
+      suspended={suspended}
       onProjectRefresh={() => loadProject({ silent: true })}
       onConsistencyIssue={handleConsistencyIssue}
-      onUnify={onUnify}
+      checkProcessing={checkProcessing}
+      dismissCompleted={dismissCompleted}
     />
   )
 }
@@ -214,7 +236,15 @@ const EditorRoute = ({ onUnify, onProjectUpdated }) => {
 function App() {
   const location = useLocation()
   const navigate = useNavigate()
+  const [prefs, setPrefs] = useState(() => ({ ...defaults, ...read('prefs', {}) }))
+  useLayoutEffect(() => applyTheme(prefs.theme), [prefs.theme])
+  useLayoutEffect(() => {
+    applyPreferences(prefs)
+    save('prefs', prefs)
+  }, [prefs])
   const [library, setLibrary] = useState([])
+  const [libraryLoading, setLibraryLoading] = useState(true)
+  const [libraryError, setLibraryError] = useState(null)
   const [activeJob, setActiveJob] = useState(null)
   const [completedJob, setCompletedJob] = useState(null)
   const [lastCompletedJob, setLastCompletedJob] = useState(null)
@@ -227,12 +257,14 @@ function App() {
     if (!isElectron || !window.electronAPI) return false
     return window.electronAPI.isSetupRequired === true
   })
+  const subscribedProject = useRef(null)
   const activeSseRef = useRef(null)
   const activeJobRef = useRef(null)
   const hydrateActiveProcessingRef = useRef(null)
 
   const closeActiveSse = useCallback(() => {
     if (activeSseRef.current) {
+      subscribedProject.current = null
       activeSseRef.current.close()
       activeSseRef.current = null
     }
@@ -244,7 +276,9 @@ function App() {
       return
     }
 
+    if (subscribedProject.current === projectId) return
     closeActiveSse()
+    subscribedProject.current = projectId
     activeSseRef.current = createSSEConnection(projectId, {
       onProcessingUpdated: async () => {
         if (hydrateActiveProcessingRef.current) {
@@ -310,20 +344,16 @@ function App() {
         }
 
         if (normalized.isFinished) {
-          const completionSource = activeJobRef.current?.jobId === normalized.jobId
-            ? 'transition'
-            : 'hydrated'
+          const mixKey = 'mix:' + normalized.projectId
+          const ids = initialPresetStems(response.active_job.batches)
+          if (ids && !read(mixKey, null)) save(mixKey, { ids })
           closeActiveSse()
           activeJobRef.current = null
           setActiveJob(null)
           setCompletedJob((current) => (
             current?.jobId === normalized.jobId
               ? current
-              : {
-                  ...normalized,
-                  completedFromPath: location.pathname,
-                  completionSource,
-                }
+              : normalized
           ))
           setProcessingRefreshError(null)
           return normalized
@@ -361,7 +391,7 @@ function App() {
     console.error('Failed to load active processing snapshot', lastError)
     setProcessingRefreshError(lastError?.userMessage || lastError?.message || 'Processing status could not be refreshed.')
     return null
-  }, [closeActiveSse, location.pathname, subscribeToActiveJob])
+  }, [closeActiveSse, subscribeToActiveJob])
 
   useEffect(() => {
     hydrateActiveProcessingRef.current = hydrateActiveProcessing
@@ -383,10 +413,14 @@ function App() {
     try {
       const data = await getHistory()
       setLibrary(data)
+      setLibraryError(null)
       return data
     } catch (err) {
       console.error('Failed to load library', err)
+      setLibraryError('Library unavailable')
       return []
+    } finally {
+      setLibraryLoading(false)
     }
   }, [])
 
@@ -439,15 +473,6 @@ function App() {
     const completionTimeout = window.setTimeout(() => {
       refreshLibrary()
 
-      if (
-        completedJob.completedFromPath === '/split'
-        && completedJob.completionSource === 'transition'
-      ) {
-        setCompletedJob(null)
-        navigate(`/library/${completedJob.projectId}`)
-        return
-      }
-
       setLastCompletedJob(completedJob)
       setCompletedJob(null)
     }, 0)
@@ -455,17 +480,15 @@ function App() {
     return () => {
       window.clearTimeout(completionTimeout)
     }
-  }, [completedJob, navigate, refreshLibrary])
+  }, [completedJob, refreshLibrary])
 
   const hasGlobalProcessingState = Boolean(activeJob || lastCompletedJob)
   const isRecoveryGateOpen = Boolean(recoveryJob)
 
-  const handleOpenActiveProcessing = useCallback(() => {
-    if (isRecoveryGateOpen) {
-      return
-    }
-    navigate('/split')
-  }, [isRecoveryGateOpen, navigate])
+  useLayoutEffect(() => {
+    const titleBar = document.getElementById('window-titlebar')
+    if (titleBar) titleBar.inert = isRecoveryGateOpen
+  }, [isRecoveryGateOpen])
 
   const handleProcessingStarted = useCallback(async (startPayload = null) => {
     const snapshot = startPayload?.job ? startPayload : null
@@ -538,29 +561,14 @@ function App() {
     }
   }, [])
 
-  const handleOpenCompletedProject = useCallback(async () => {
-    if (!lastCompletedJob?.projectId) {
-      return
-    }
-
-    const acknowledged = await acknowledgeFinishedJob(lastCompletedJob)
-    if (!acknowledged) {
-      return
-    }
-
-    setLastCompletedJob(null)
-    navigate(`/library/${lastCompletedJob.projectId}`)
-  }, [acknowledgeFinishedJob, lastCompletedJob, navigate])
-
-  const handleDismissCompletedState = useCallback(async () => {
-    if (lastCompletedJob) {
+  const handleDismissCompletedState = useCallback(async (deleted = false) => {
+    if (lastCompletedJob && !deleted) {
       const acknowledged = await acknowledgeFinishedJob(lastCompletedJob)
-      if (!acknowledged) {
-        return
-      }
+      if (!acknowledged) return false
     }
 
     setLastCompletedJob(null)
+    return true
   }, [acknowledgeFinishedJob, lastCompletedJob])
 
   useEffect(() => {
@@ -590,18 +598,6 @@ function App() {
       cancelled = true
     }
   }, [acknowledgeFinishedJob, lastCompletedJob, location.pathname])
-
-  const handleProcessingReset = useCallback(() => {
-    closeActiveSse()
-    activeJobRef.current = null
-    setActiveJob(null)
-    setCompletedJob(null)
-    setLastCompletedJob(null)
-    setRecoveryJob(null)
-    setRecoveryError(null)
-    setIsConfirmingDiscard(false)
-    setProcessingRefreshError(null)
-  }, [closeActiveSse])
 
   const handleRecoverProcessing = useCallback(async (mode) => {
     if (!recoveryJob?.jobId) {
@@ -663,71 +659,100 @@ function App() {
     }
   }, [closeActiveSse, recoveryJob, refreshLibrary])
 
-  const handleUnify = async (trackId, selectedStems) => {
-    if (!selectedStems || selectedStems.length === 0) return alert('Select stems to unify first.')
+  const queue = useSeparationQueue({
+    active: activeJob, finished: lastCompletedJob, blocked: isRecoveryGateOpen || setupRequired || completedJob,
+    dismiss: handleDismissCompletedState, start: handleProcessingStarted, hydrate: hydrateActiveProcessing, refresh: refreshLibrary,
+  })
 
-    const hasUnified = selectedStems.some(s => s.includes('.unified'))
-    if (hasUnified) return alert('Cannot unify already unified tracks.')
-
-    try {
-      await unifyStems(trackId, selectedStems)
-      await refreshLibrary()
-      alert('Unification complete!')
-    } catch (err) {
-      alert(err.response?.data?.error || 'Unification failed')
+  const path = location.pathname.replace(/\/+$/, '') || '/'
+  const settingsOpen = path === '/settings'
+  const systemOpen = path === '/system'
+  const setupOpen = setupRequired || path === '/setup'
+  const navigationLocked = isRecoveryGateOpen || (setupOpen && isElectron)
+  const showingSettings = settingsOpen || systemOpen || setupOpen
+  // Settings can cover the comparison, which can itself cover a song draft
+  // or the Parts dialog. Keep each page mounted with its own scroll position.
+  const pagePath = showingSettings ? location.state?.from : path
+  const comparing = pagePath === '/models'
+  const comparison = location.state?.comparison
+  const sourcePath = comparing ? comparison?.from : pagePath
+  const suspended = showingSettings || comparing
+  const closeComparison = useCallback(() => {
+    if (sourcePath) navigate(-1)
+    else navigate('/library', { replace: true })
+  }, [navigate, sourcePath])
+  useEffect(() => {
+    if (!comparing || showingSettings || navigationLocked) return
+    const trigger = document.querySelector('.compare-separations')
+    function escape(event) {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault()
+        closeComparison()
+      }
     }
-  }
-
-  if (setupRequired) {
-    return (
-      <Routes>
-        <Route path="*" element={<SetupView onSetupComplete={handleSetupComplete} />} />
-      </Routes>
-    )
-  }
+    window.addEventListener('keydown', escape)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      trigger?.focus({ preventScroll: true })
+    }
+  }, [comparing, showingSettings, navigationLocked, closeComparison])
+  const toggleSettings = useCallback(() => {
+    if (navigationLocked) return
+    if (settingsOpen) {
+      if (location.state?.from) navigate(-1)
+      else navigate('/library', { replace: true })
+    } else if (systemOpen || setupOpen) {
+      navigate('/settings', { replace: true, state: location.state })
+    } else {
+      navigate('/settings', { state: { from: path, comparison } })
+    }
+  }, [navigationLocked, setupOpen, settingsOpen, systemOpen, navigate, location.state, path, comparison])
 
   return (
     <ContextMenuProvider>
       <div className="app-container">
-        <Sidebar />
+        <Header settingsOpen={settingsOpen} onSettings={toggleSettings} disabled={navigationLocked} />
         <main
           className={`main-content ${isRecoveryGateOpen ? 'main-content--locked' : ''}`}
           data-processing-state={hasGlobalProcessingState ? 'active' : 'idle'}
+          inert={isRecoveryGateOpen}
           aria-hidden={isRecoveryGateOpen ? 'true' : 'false'}
         >
-          <CurrentProcessing
-            activeJob={activeJob}
-            finishedJob={lastCompletedJob}
-            onOpenActive={handleOpenActiveProcessing}
-            onOpenFinished={handleOpenCompletedProject}
-            onDismissFinished={handleDismissCompletedState}
-            isLocked={isRecoveryGateOpen}
-          />
-          <div className="main-route-content">
-            <Routes>
-              <Route path="/" element={<Navigate to="/split" replace />} />
-              <Route
-                path="/split"
-                element={
-                  <UploadView
-                    onUploadSuccess={refreshLibrary}
-                    activeJob={activeJob}
-                    isInteractionLocked={isRecoveryGateOpen}
-                    processingRefreshError={processingRefreshError}
-                    onProcessingStarted={handleProcessingStarted}
-                    onProcessingFinished={hydrateActiveProcessing}
-                    onProcessingReset={handleProcessingReset}
-                  />
-                }
-              />
-              <Route path="/library" element={<LibraryView items={library} refresh={refreshLibrary} />} />
-              <Route path="/library/:id" element={<EditorRoute onUnify={handleUnify} onProjectUpdated={refreshLibrary} />} />
-              <Route path="/models" element={<ModelsView />} />
-              <Route path="/settings" element={<SettingsView />} />
-              <Route path="/setup" element={<SetupView onSetupComplete={handleSetupComplete} />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
+          <div className="main-route-content" key={sourcePath} hidden={suspended}>
+            {!setupRequired && sourcePath && <Routes location={suspended ? sourcePath : location}>
+              <Route path="/" element={<Navigate to="/library" replace />} />
+              <Route path="/split" element={<UploadView queue={queue} />} />
+              <Route path="/library" element={<LibraryView items={library} refresh={refreshLibrary}
+                loading={libraryLoading} error={libraryError} queue={queue} processingError={processingRefreshError}
+                dismiss={handleDismissCompletedState} />} />
+              <Route path="/library/:id" element={<EditorRoute suspended={suspended} prefs={prefs} status={queue.status} checkProcessing={hydrateActiveProcessing}
+                dismissCompleted={handleDismissCompletedState} onProjectUpdated={refreshLibrary} />} />
+              <Route path="*" element={<UtilityPage title="Page not found"><NotFound /></UtilityPage>} />
+            </Routes>}
           </div>
+          {comparing && (
+            <div className="main-route-content" hidden={showingSettings}>
+              <ModelsView
+                comparison={comparison}
+                back={sourcePath === '/split' ? 'Add song' : sourcePath ? 'Separate more' : 'Songs'}
+                onBack={closeComparison}
+              />
+            </div>
+          )}
+          {showingSettings && (
+            <div className="main-route-content" key={location.pathname}>
+              {setupOpen ? (
+                <UtilityPage title={setupRequired ? 'Setting up Unweave' : 'GPU setup'} back={null}>
+                  <SetupView onSetupComplete={handleSetupComplete} />
+                </UtilityPage>
+              ) : (
+                <Routes>
+                  <Route path="/settings" element={<Preferences prefs={prefs} onChange={setPrefs} onDone={toggleSettings} />} />
+                  <Route path="/system" element={<SystemView onBack={toggleSettings} busy={Boolean(queue.status && !queue.status.isFinished)} />} />
+                </Routes>
+              )}
+            </div>
+          )}
         </main>
         <RecoveryPrompt
           recoveryJob={recoveryJob}

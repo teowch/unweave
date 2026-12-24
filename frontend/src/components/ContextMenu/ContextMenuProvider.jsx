@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import ContextMenu from './ContextMenu';
 
 import { ContextMenuContext } from './useContextMenu';
@@ -20,9 +20,9 @@ export function ContextMenuProvider({ children }) {
         });
     };
 
-    const closeMenu = () => {
+    const closeMenu = useCallback(() => {
         setMenu(m => ({ ...m, visible: false }));
-    };
+    }, []);
 
     return (
         <ContextMenuContext.Provider value={{ openMenu, closeMenu }}>

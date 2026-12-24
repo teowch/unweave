@@ -9,6 +9,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
     // ── Platform Info ──
     isElectron: true,
+    integratedTitleBar: process.argv.includes('--integrated-title-bar'),
+    setWindowTheme: (dark) => ipcRenderer.send('set-window-theme', dark),
     platform: process.platform,  // 'win32', 'darwin', 'linux'
 
     // ── Setup State ──

@@ -12,16 +12,30 @@ function ContextMenu({ visible, x, y, items, onClose }) {
             }
         };
 
-        // Add listener with a slight delay to prevent immediate closing
+        if (!visible) return
+        const previous = document.activeElement
+        const keys = e => {
+            const buttons = [...menuRef.current.querySelectorAll('button:enabled')]
+            if (e.key === 'Escape' || e.key === 'Tab') {
+                onClose()
+                previous?.focus({ preventScroll: true })
+            } else if (buttons.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                e.preventDefault()
+                buttons[(buttons.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus()
+            }
+        }
+        menuRef.current.querySelector('button:enabled')?.focus({ preventScroll: true })
+        document.addEventListener('keydown', keys)
         const timeoutId = setTimeout(() => {
-            document.addEventListener('mousedown', handleClickOutside);
+            document.addEventListener('pointerdown', handleClickOutside);
         }, 0);
 
         return () => {
             clearTimeout(timeoutId);
-            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('keydown', keys);
+            document.removeEventListener('pointerdown', handleClickOutside);
         };
-    }, [onClose]);
+    }, [onClose, visible]);
 
     // Position the measured DOM element before painting.
     useLayoutEffect(() => {

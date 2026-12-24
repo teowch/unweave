@@ -1,0 +1,25 @@
+.studio .wave-shape {display:block;width:100%;height:100%;pointer-events:none}
+.studio .wave-shape .played {clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.studio .stem-shape path {stroke:var(--tone)}
+.studio .stem-shape .played {stroke:color-mix(in srgb,var(--tone) 55%,var(--base))}
+.studio .quiet .stem-shape {opacity:.3; filter:grayscale(75%)}
+.studio button.pname {padding:0; min-width:0; text-align:left; white-space:normal; justify-content:start; overflow-wrap:anywhere}
+.studio .pname span {min-width:0}
+.studio .pname .glyph {flex:none}
+.studio .browser-toggle {color:var(--sub);font-weight:500;padding-inline:7px; font-size:12.5px}
+.studio .mixer-bar {gap:4px}
+.studio .loopLabel {z-index:1}
+.studio .ticks .cue-time {z-index:2}
+.studio .seek {cursor:crosshair}
+.studio .gain {cursor:pointer}
+.studio .window {border-radius:4px}
+.studio .overview:has(.loopHandles) {margin-inline:10px}
+.studio .overview:has(.loopHandles) + .ticks {margin-inline:10px}
+.studio .ticks:has(.loopLabel) span:not(:first-child):not(:last-of-type) {visibility:hidden}
+.studio .mixhead {border-top:1px solid var(--line)}
+.studio .return-mix {min-height:100%}
+.studio .mixer.compare {min-height:210px}
+@container (max-width:420px) {
+  .studio .browser-toggle {padding-inline:4px}
+  .studio .browser-toggle svg {display:none}
+}

@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, request, send_file, after_this_request
 from services.container import project_service, file_service, sse_manager
 from services.FileService import ConsistencyRepairRequired
 from utils.waveform import precompute_waveform
+from services.mix_export import render_export
 import os
 
 projects_bp = Blueprint('projects', __name__)
@@ -84,10 +85,48 @@ def get_project(project_id):
         return jsonify({'error': 'Project not found'}), 404
     return jsonify(project_snapshot), 200
 
+@projects_bp.route('/project/<project_id>', methods=['PATCH'])
+def rename_project(project_id):
+    payload = request.get_json(silent=True)
+    name = payload.get('name') if isinstance(payload, dict) else None
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not name.strip().isprintable():
+        return jsonify(error='Enter a song name of 1 to 80 characters.'), 400
+    with project_service.processing_job_transition():
+        active = project_service.get_active_processing_job_snapshot()
+        if active and active['job']['project_id'] == project_id and active['job']['state'] != 'completed':
+            return jsonify(error='Wait for separation to finish.'), 409
+        if not project_service.rename_project(project_id, name.strip()):
+            return jsonify(error='Song not found.'), 404
+    return jsonify(id=project_id, name=name.strip())
+
+
+@projects_bp.route('/project/<project_id>/export', methods=['POST'])
+def export_audio(project_id):
+    song = project_service.get_sqlite_project_snapshot(project_id)
+    if not song:
+        return jsonify(error='Song not found.'), 404
+    try:
+        stream, kind = render_export(request.get_json(silent=True), song['history']['stems'],
+                                     lambda name: file_service.require_file_path(project_id, name))
+    except ConsistencyRepairRequired as exc:
+        return _start_project_repair(project_id, file_service.resolve_file(project_id, exc.relative_path),
+                                     'A selected audio file is missing. Checking this song.')
+    except (ValueError, RuntimeError, OSError):
+        return jsonify(error='Check that the selected parts and time range are available.'), 400
+    return send_file(stream, mimetype='audio/wav' if kind == 'wav' else 'application/zip',
+                     download_name='unweave.' + kind, as_attachment=True)
+
+
 @projects_bp.route('/delete/<folder_id>', methods=['DELETE'])
 def delete_session(folder_id):
     try:
-        success = project_service.discard_project(folder_id)
+        with project_service.processing_job_transition():
+            active = project_service.get_active_processing_job_snapshot()
+            if active and active['job']['project_id'] == folder_id and active['job']['state'] != 'completed':
+                return jsonify(error='Wait for separation to finish.'), 409
+            if not project_service.get_sqlite_project(folder_id) or folder_id in {'.', '..'} or os.path.basename(folder_id) != folder_id:
+                return jsonify(error='Song not found.'), 404
+            success = project_service.discard_project(folder_id)
         if success:
             return jsonify({'message': 'Session deleted successfully'}), 200
         else:

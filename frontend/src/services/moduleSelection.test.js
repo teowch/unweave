@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PRESET, resolveModules, toggleModuleSelection, validateAudioSource } from './moduleSelection.js';
+import { DEFAULT_PRESET, choosePreset, initialPresetStems, resolveModules, separationPreview, toggleModuleSelection, validateAudioSource } from './moduleSelection.js';
 
 const modules = [
     { id: 'htdemucs_6s' }, { id: 'htdemucs_4s' },
@@ -35,4 +35,81 @@ test('source validation permits local HTTP audio URLs and rejects unsupported sc
     assert.equal(validateAudioSource('file', { name: 'SONG.FLAC', size: 100 }, ''), null);
     assert.ok(validateAudioSource('file', { name: 'song.wav', size: 0 }, ''));
     assert.ok(validateAudioSource('file', { name: 'song.exe', size: 100 }, ''));
+});
+
+const catalog = [
+    { id: 'htdemucs_6s', outputs: ['Vocals', 'Drums', 'Bass', 'Other', 'Guitar', 'Piano'] },
+    { id: 'htdemucs_4s', outputs: ['Vocals', 'Drums', 'Bass', 'Other'] },
+    { id: 'vocal_instrumental', outputs: ['Vocals', 'Instrumental'] },
+    { id: 'lead_backing', dependsOn: 'vocal_instrumental', outputs: ['Vocals', 'Instrumental'] },
+    { id: 'male_female', dependsOn: 'vocal_instrumental', outputs: ['Male', 'Female'] },
+    { id: 'male_female_secondary', dependsOn: 'vocal_instrumental', outputs: ['Male', 'Female'] },
+];
+
+test('a legacy combination still previews the first split as the mixer preset', () => {
+    const plan = ['htdemucs_4s', 'htdemucs_6s'];
+    assert.deepEqual(separationPreview(plan, catalog), {
+        mixer: ['Vocals', 'Drums', 'Bass', 'Other'],
+        count: 10,
+        extras: [
+            ...['Vocals', 'Drums', 'Bass', 'Other'].map(label => ({ label, versions: 1, alternate: true })),
+            { label: 'Guitar', versions: 1, alternate: false },
+            { label: 'Piano', versions: 1, alternate: false },
+        ],
+    });
+    assert.deepEqual(plan, ['htdemucs_4s', 'htdemucs_6s']);
+});
+
+test('changing the preset preserves vocal extras and deduplicates a promoted preset', () => {
+    const selections = ['htdemucs_6s', 'lead_backing'];
+    const four = choosePreset(selections, 'htdemucs_4s');
+    assert.deepEqual(four, ['htdemucs_4s', 'lead_backing']);
+    assert.deepEqual(resolveModules(four, catalog), ['htdemucs_4s', 'vocal_instrumental', 'lead_backing']);
+    const vocals = choosePreset(four, 'vocal_instrumental');
+    assert.deepEqual(resolveModules(vocals, catalog), ['vocal_instrumental', 'lead_backing']);
+    assert.deepEqual(choosePreset([], 'htdemucs_4s'), ['htdemucs_4s']);
+});
+
+test('Add song discards alternate model choices from a pending selection', () => {
+    const pending = ['htdemucs_6s', 'htdemucs_4s', 'male_female', 'male_female_secondary', 'vocal_instrumental'];
+    assert.deepEqual(choosePreset(pending), ['htdemucs_6s', 'male_female', 'vocal_instrumental']);
+    assert.deepEqual(choosePreset(pending, 'vocal_instrumental'), ['vocal_instrumental', 'male_female']);
+    assert.deepEqual(choosePreset(['htdemucs_4s', 'htdemucs_6s']), ['htdemucs_4s']);
+    assert.deepEqual(choosePreset([]), []);
+    // Separate more can still request both alternatives using the existing vocal split.
+    assert.deepEqual(resolveModules(['htdemucs_4s', 'male_female_secondary'], catalog,
+        ['htdemucs_6s', 'vocal_instrumental', 'male_female']), ['htdemucs_4s', 'male_female_secondary']);
+});
+
+test('the initial mix follows the first preset even when recovery returns batches out of order', () => {
+    const pair = { batch_order: 1, module_id: 'vocal_instrumental',
+        output_paths: ['base_instrumental.instrumental.flac', 'base_vocals.vocal.flac'] };
+    const six = { batch_order: 2, module_id: 'htdemucs_6s', output_paths: ['vocals_htdemucs_6s.vocal.flac'] };
+    assert.deepEqual(initialPresetStems([six, pair]), ['base_vocals.vocal.flac', 'base_instrumental.instrumental.flac']);
+    assert.equal(initialPresetStems([pair]), null);
+    assert.equal(initialPresetStems([]), null);
+});
+
+test('the preview shows the vocal pair in the mixer and names the resulting lead and backing parts', () => {
+    const plan = resolveModules(['lead_backing'], catalog);
+    assert.deepEqual(separationPreview(plan, catalog), {
+        mixer: ['Vocals', 'Instrumental'],
+        count: 4,
+        extras: [
+            { label: 'Lead vocals', versions: 1, alternate: false },
+            { label: 'Backing vocals', versions: 1, alternate: false },
+        ],
+    });
+});
+
+test('two duet models share one required split and produce two versions per additional part', () => {
+    const plan = resolveModules(['male_female', 'male_female_secondary'], catalog);
+    assert.deepEqual(separationPreview(plan, catalog), {
+        mixer: ['Vocals', 'Instrumental'],
+        count: 6,
+        extras: [
+            { label: 'Male vocals', versions: 2, alternate: false },
+            { label: 'Female vocals', versions: 2, alternate: false },
+        ],
+    });
 });

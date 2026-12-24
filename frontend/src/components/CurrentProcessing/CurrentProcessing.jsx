@@ -1,227 +1,131 @@
-import { useMemo, useState } from 'react'
-import './CurrentProcessing.css'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import Cover from '../common/Cover'
+import Icon from '../common/Icon'
+import PartList from '../common/PartList'
+import { splitInfo } from '../../services/parts'
+import { cancelSeparation } from '../../services/api'
 
-const STATE_LABELS = {
-  pending: 'Pending',
-  running: 'Running',
-  completed: 'Completed',
-  failed: 'Failed',
-}
-
-const formatSummaryLine = (job, isFinished) => {
-  if (!job) {
-    return ''
-  }
-
-  if (isFinished) {
-    return 'Finished'
-  }
-
-  const label = job.currentStep?.label || 'Preparing'
-  const progress = job.currentStep?.progress ?? job.overallProgress ?? 0
-  return `${label} - ${progress}%`
-}
-
-const CurrentProcessing = ({
-  activeJob,
-  finishedJob,
-  onOpenActive,
-  onOpenFinished,
-  onDismissFinished,
-  isLocked = false,
-}) => {
-  const [panelState, setPanelState] = useState('compact')
-  const job = activeJob || finishedJob
-  const isFinished = !activeJob && Boolean(finishedJob)
-
-  const orderedSteps = useMemo(() => {
-    if (!job?.steps) {
-      return []
-    }
-
-    return job.steps.map((step, index) => ({
-      id: step.id || `step-${index}`,
-      label: step.label || `Step ${index + 1}`,
-      state: step.state || 'pending',
-      progress: Number.isFinite(step.progress) ? step.progress : 0,
-    }))
-  }, [job])
-
-  if (!job) {
-    return null
-  }
-
-  const handleCardClick = () => {
-    if (isLocked) {
-      return
-    }
-
-    if (isFinished) {
-      onOpenFinished?.()
-      return
-    }
-
-    onOpenActive?.()
-  }
-
-  const handleShowCompact = (event) => {
-    event.stopPropagation()
-    setPanelState('compact')
-  }
-
-  const handleHideCompact = (event) => {
-    event.stopPropagation()
-    setPanelState('minimized')
-  }
-
-  const handleShowDetails = (event) => {
-    event.stopPropagation()
-    setPanelState('expanded')
-  }
-
-  const handleCloseDetails = (event) => {
-    event.stopPropagation()
-    setPanelState('compact')
-  }
-
-  const handleDismiss = (event) => {
-    event.stopPropagation()
-    onDismissFinished?.()
-  }
-
-  const handleKeyDown = (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      handleCardClick()
+function Progress({ job }) {
+  const [stopping, setStopping] = useState(false)
+  const [error, setError] = useState('')
+  const percent = job.overallProgress
+  const downloading = job.currentStep?.kind === 'download'
+  const parts = job.steps.filter((step) => step.kind === 'module')
+  const current = parts.find((step) => step.state === 'running') || parts.find((step) => step.state !== 'completed')
+  const separating = parts.length > 1 && current
+    ? splitInfo({ id: current.id, description: 'Separating parts' }).label +
+      ' · Pass ' + (parts.indexOf(current) + 1) + ' of ' + parts.length
+    : 'Separating instruments'
+  const stage = !job.jobId || downloading ? 0 : percent >= 100 ? 2 : 1
+  async function cancel() {
+    setStopping(true)
+    try {
+      await cancelSeparation(job.jobId)
+    } catch (err) {
+      setStopping(false)
+      setError(err.userMessage)
     }
   }
-
-  const effectivePanelState = isFinished
-    ? 'compact'
-    : panelState
-  const showCompactPanel = effectivePanelState === 'compact'
-  const showDetails = effectivePanelState === 'expanded'
-  const showFab = effectivePanelState === 'minimized'
-
   return (
-    <section
-      className={`current-processing ${isFinished ? 'is-finished' : 'is-active'} ${showDetails ? 'is-expanded' : ''}`}
-    >
-      <div className="current-processing__anchor">
-        {showFab ? (
-          <button
-            type="button"
-            className="current-processing__fab"
-            onClick={handleShowCompact}
-            aria-expanded={false}
-            aria-label={isFinished ? 'Open finished processing panel' : 'Open current processing panel'}
-            disabled={isLocked}
-          >
-            <span className="current-processing__fab-ring" />
-            <span className="current-processing__fab-core">
-              {isFinished ? 'Done' : `${job.overallProgress}%`}
-            </span>
+    <div className="job-info">
+      <div className="job-title flex">
+        <h3>{job.projectName}</h3>
+        {job.canCancel && (
+          <button className="cancel-job" disabled={stopping} onClick={cancel}>
+            {stopping ? 'Stopping…' : 'Cancel'}
           </button>
-        ) : null}
+        )}
       </div>
-
-      {showCompactPanel ? (
-        <div className="current-processing__compact-panel">
-          <div className="current-processing__compact-header">
-            <p className="current-processing__eyebrow">{isFinished ? 'Finished' : 'Current Processing'}</p>
-            <h2 className="current-processing__compact-title" title={job.projectName}>{job.projectName}</h2>
-          </div>
-
-          <div className="current-processing__progress">
-            <div className="current-processing__progress-meta">
-              <span>{isFinished ? 'Finished' : 'Overall Progress'}</span>
-              <span>{`${job.overallProgress}%`}</span>
-            </div>
-            <div className="current-processing__progress-track" aria-hidden="true">
-              <div className="current-processing__progress-fill" style={{ width: `${job.overallProgress}%` }} />
-            </div>
-          </div>
-
-          {isFinished ? (
-            <div className="current-processing__actions">
-              <button type="button" className="current-processing__link" onClick={onOpenFinished} disabled={isLocked}>
-                Open Project
-              </button>
-              <button type="button" className="current-processing__dismiss" onClick={handleDismiss} aria-label="Dismiss finished status" disabled={isLocked}>
-                Dismiss
-              </button>
-            </div>
-          ) : (
-            <div className="current-processing__actions">
-              <button type="button" className="current-processing__toggle" onClick={handleShowDetails} disabled={isLocked}>
-                More details
-              </button>
-              <button type="button" className="current-processing__toggle" onClick={handleHideCompact} disabled={isLocked}>
-                Hide
-              </button>
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {showDetails ? (
-        <div
-          className="current-processing__surface"
-          onClick={handleCardClick}
-          onKeyDown={handleKeyDown}
-          role="button"
-          tabIndex={isLocked ? -1 : 0}
-        >
-          <div className="current-processing__header">
-            <div className="current-processing__title-block">
-              <p className="current-processing__eyebrow">{isFinished ? 'Finished' : 'Current Processing'}</p>
-              <h2 className="current-processing__title" title={job.projectName}>{job.projectName}</h2>
-              <p className="current-processing__status">{formatSummaryLine(job, isFinished)}</p>
-            </div>
-
-            <div className="current-processing__actions" onClick={(event) => event.stopPropagation()}>
-              {isFinished ? (
-                <>
-                  <button type="button" className="current-processing__link" onClick={onOpenFinished} disabled={isLocked}>
-                    Open Project
-                  </button>
-                  <button type="button" className="current-processing__dismiss" onClick={handleDismiss} aria-label="Dismiss finished status" disabled={isLocked}>
-                    Dismiss
-                  </button>
-                </>
-              ) : null}
-
-              <button type="button" className="current-processing__toggle" onClick={handleCloseDetails} disabled={isLocked}>
-                Hide Details
-              </button>
-            </div>
-          </div>
-
-          <div className="current-processing__progress">
-            <div className="current-processing__progress-meta">
-              <span>{isFinished ? 'Finished' : 'Overall Progress'}</span>
-              <span>{`${job.overallProgress}%`}</span>
-            </div>
-            <div className="current-processing__progress-track" aria-hidden="true">
-              <div className="current-processing__progress-fill" style={{ width: `${job.overallProgress}%` }} />
-            </div>
-          </div>
-
-          <div className="current-processing__details">
-            <h3 className="current-processing__details-heading">Ordered Steps</h3>
-            <ol className="current-processing__batch-list">
-              {orderedSteps.map((step) => (
-                <li key={step.id} className={`current-processing__batch-item state-${step.state}`}>
-                  <span className="current-processing__step-label">{step.label}</span>
-                  <span className="current-processing__step-meta">{`${STATE_LABELS[step.state] || 'Pending'} - ${step.progress}%`}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      ) : null}
-    </section>
+      <div className="job-estimate small">
+        {stopping
+          ? 'Stopping after the current processing step'
+          : downloading
+            ? 'Downloading audio'
+            : stage === 0
+              ? 'Preparing audio'
+              : stage === 2
+                ? 'Building mixer'
+                : separating}
+      </div>
+      <div className="job-meter flex">
+        <progress max="100" value={percent} aria-label="Separation progress" />
+        <span className="tabular">{percent}%</span>
+      </div>
+      <ol className="job-steps">
+        {['Prepare audio', 'Separate parts', 'Build mixer'].map((label, i) => (
+          <li key={label} className={i < stage ? 'past' : ''} aria-current={i === stage ? 'step' : undefined}>
+            <i>{i < stage ? <Icon name="check" size={12} /> : i + 1}</i>
+            {label}
+          </li>
+        ))}
+      </ol>
+      {error && <p role="alert">{error}</p>}
+    </div>
   )
 }
 
-export default CurrentProcessing
+export default function CurrentProcessing({ queue, song, handlers }) {
+  const navigate = useNavigate()
+  const { status: job, items, change } = queue
+  let pending = 0
+  return (
+    <>
+      {job && (
+        <section aria-label="Separation" className={'job' + (job.isFinished ? ' finished' : '')}>
+          <Cover song={song || { id: job.projectId, name: job.projectName, original: job.original }} />
+          {job.isFinished ? (
+            <>
+              <div className="job-info">
+                <div className="job-title flex">
+                  <h3>{song?.name || job.projectName}</h3>
+                </div>
+                <div className="job-result flex">
+                  <Icon name="check" />
+                  Ready to mix
+                </div>
+                {song && <PartList stems={song.stems} />}
+              </div>
+              <button
+                className="solid"
+                data-do="openReady"
+                {...handlers(song || { id: job.projectId, name: job.projectName }, () =>
+                  navigate('/library/' + job.projectId),
+                )}
+              >
+                <Icon name="separate" /> Open mix
+              </button>
+            </>
+          ) : (
+            <Progress job={job} key={job.jobId} />
+          )}
+        </section>
+      )}
+      {items.map((item) => {
+        const waiting = item.state === 'waiting'
+        if (waiting) pending++
+        return (
+          <div className="queue-entry" key={item.id}>
+            <Cover song={item} />
+            <div>
+              <strong>{item.name || item.url}</strong>
+              <span className="small" role={waiting ? 'status' : 'alert'}>
+                {waiting ? (pending === 1 ? 'Next in queue' : pending + ' in queue') : item.error}
+              </span>
+            </div>
+            <div className="queue-actions">
+              {!waiting && (
+                <button className="soft" onClick={() => change(item.id, { state: 'waiting' })}>
+                  Retry
+                </button>
+              )}
+              <button className="quiet-action" onClick={() => change(item.id, null)}>
+                {waiting ? 'Cancel' : 'Dismiss'}
+              </button>
+            </div>
+          </div>
+        )
+      })}
+    </>
+  )
+}

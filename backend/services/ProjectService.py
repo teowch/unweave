@@ -9,6 +9,7 @@ from typing import List, Dict, Optional, Any
 
 from persistence.project_catalog import build_history_entry, build_project_snapshot
 from persistence.import_legacy import collect_project_file_rows
+from persistence.module_state import is_audio_file
 
 
 class ProjectService:
@@ -73,7 +74,7 @@ class ProjectService:
                 stems_list = []
                 all_audio = []
                 for f in os.listdir(folder_path):
-                    if f.endswith('.wav') or f.endswith('.mp3') or f.endswith('.flac'):
+                    if is_audio_file(f):
                         all_audio.append(f)
 
                 for f in all_audio:
@@ -124,6 +125,12 @@ class ProjectService:
         if not self.project_repository:
             return None
         return self.project_repository.get_project(project_id)
+
+    def rename_project(self, project_id, name):
+        if not self.project_repository.rename_project(project_id, name):
+            return False
+        self._sync_sqlite_cache(project_id)
+        return True
 
     def get_sqlite_project_files(self, project_id: str) -> List[Dict[str, Any]]:
         if not self.project_repository:
@@ -633,7 +640,7 @@ class ProjectService:
                     continue
                 if f == 'metadata.json':
                     continue
-                if f.endswith(('.wav', '.mp3', '.flac')):
+                if is_audio_file(f):
                     stems.append(f)
             stems = sorted(stems)
 
@@ -666,7 +673,7 @@ class ProjectService:
         try:
             resolved_directory = os.path.realpath(directory)
             resolved_library = os.path.realpath(self.library_folder)
-            if not resolved_directory.startswith(resolved_library):
+            if os.path.dirname(resolved_directory) != resolved_library or os.path.basename(resolved_directory) != project_id:
                 raise PermissionError("Access denied: path outside library folder")
         except Exception:
             return False
@@ -741,7 +748,7 @@ class ProjectService:
 
     def _waveform_path_for_relative(self, project_path: str, relative_path: str) -> Optional[Path]:
         relative = Path(relative_path)
-        if relative.suffix.lower() not in {".wav", ".mp3", ".flac"}:
+        if not is_audio_file(relative):
             return None
 
         if relative.parts and relative.parts[0] == "waveforms":

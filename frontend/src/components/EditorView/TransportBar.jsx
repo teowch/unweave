@@ -1,154 +1,218 @@
-import React, { useEffect } from 'react';
-import { PlayIcon, PauseIcon, VolumeIcon } from '../common/Icons';
-import './EditorView.css'; // Assuming styles are shared or I should make a TransportBar.css? 
-// The user asked to separate css. I already put all css in EditorView.css. 
-// I'll import it here too or just rely on EditorView importing it if it's global, but explicit is better or using CSS modules.
-// Given the previous step, I simply created EditorView.css.
-// I will assume for now that standard CSS import in parent or here works. Importing here is safer.
+import { useRef, useState } from 'react'
+import Icon from '../common/Icon'
+import { Wave } from '../common/Wave'
+import { clamp, clock, intervalLabel } from '../../services/studio'
 
+export function Seek({ label, player, seek }) {
+  return (
+    <input
+      className="seek"
+      type="range"
+      min="0"
+      max={player.duration || 1}
+      step="0.01"
+      aria-label={label}
+      aria-valuetext={clock(player.position)}
+      value={player.position}
+      onChange={(e) => seek(e.target.valueAsNumber)}
+    />
+  )
+}
 
-const formatTime = (t, showMillis = false) => {
-    if (!t && t !== 0) return '0:00';
-    const min = Math.floor(t / 60);
-    const sec = Math.floor(t % 60);
-    const main = `${min}:${sec < 10 ? '0' + sec : sec}`;
-    if (!showMillis) return main;
-    const ms = Math.floor((t % 1) * 10); // 1 decimal place
-    return `${main}.${ms}`;
-};
+function LoopRange({ duration, loop, change }) {
+  const drag = useRef(null)
+  const [a, b] = loop
+  const min = Math.min(1, duration / 4)
+  const shift = (part, value) => {
+    if (part === 0) change([clamp(value, 0, b - min), b])
+    if (part === 2) change([a, clamp(value, a + min, duration)])
+    if (part === 1) {
+      const start = clamp(value, 0, duration - (b - a))
+      change([start, start + (b - a)])
+    }
+  }
+  return (
+    <div className="loopHandles" role="group" aria-label="Loop range">
+      {['Loop start', 'Move loop', 'Loop end'].map((label, i) => (
+        <input
+          key={label}
+          type="range"
+          className={['edge left', 'move', 'edge right'][i]}
+          aria-label={label}
+          aria-valuetext={i === 1 ? intervalLabel(loop) : clock(i === 0 ? a : b)}
+          min={i === 2 ? a + min : 0}
+          max={[b - min, duration - (b - a), duration][i]}
+          value={i === 2 ? b : a}
+          step="0.05"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return
+            e.preventDefault()
+            const el = e.currentTarget
+            el.focus({ preventScroll: true })
+            el.setPointerCapture(e.pointerId)
+            drag.current = { x: e.clientX, time: i === 2 ? b : a, width: el.parentElement.clientWidth }
+          }}
+          onPointerMove={(e) => {
+            const origin = drag.current
+            if (!origin || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+            shift(i, origin.time + ((e.clientX - origin.x) / origin.width) * duration)
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null
+          }}
+          onChange={(e) => {
+            if (!drag.current) shift(i, e.target.valueAsNumber)
+          }}
+        />
+      ))}
+    </div>
+  )
+}
 
-const Ruler = ({ duration, currentTime, handleMouseDown, onReady }) => {
-    const containerRef = React.useRef(null);
-
-    useEffect(() => {
-        if (onReady && containerRef.current) {
-            onReady({
-                getBoundaries: () => {
-                    const rect = containerRef.current.getBoundingClientRect();
-                    return {
-                        left: rect.left,
-                        right: rect.right,
-                        width: rect.width
-                    }
-                }
-            });
-        }
-    }, [onReady]);
-
-    // Calculate dynamic ticks based on duration
-    const getTicks = () => {
-        if (!duration) return [];
-        const ticks = [];
-        // Determine interval: goal is ~1 tick every 100px roughly, or fixed time intervals
-        // Let's stick to logical time intervals: 1s, 5s, 10s, 30s, 1m
-        let interval = 10;
-        if (duration < 10) interval = 1;
-        else if (duration < 60) interval = 5;
-        else if (duration < 300) interval = 15;
-        else interval = 30;
-
-        for (let t = 0; t <= duration; t += interval) {
-            ticks.push({
-                time: t,
-                label: formatTime(t),
-                percent: (t / duration) * 100
-            });
-        }
-        return ticks;
-    };
-
-    return (
-        <div
-            className="ruler-container"
-            ref={containerRef}
-            onPointerDown={handleMouseDown}
-        >
-            {getTicks().map(tick => (
-                <div
-                    key={tick.time}
-                    className="ruler-tick"
-                    style={{ left: `${tick.percent}%` }}
-                >
-                    <span className="tick-label">{tick.label}</span>
-                </div>
+export default function TransportBar({
+  player,
+  values,
+  loop,
+  setLoop,
+  speed,
+  setSpeed,
+  master,
+  setMaster,
+  seek,
+  exporting = false,
+}) {
+  const [hover, setHover] = useState(null)
+  const priorVolume = useRef(0.65)
+  const { position, duration, playing, toggle, ready } = player
+  const pct = 100 / (duration || 1)
+  const minWidth = Math.min(8, duration)
+  const divisions = duration >= 8 ? 8 : duration >= 4 ? 4 : duration >= 2 ? 2 : 1
+  function toggleLoop() {
+    if (loop) return setLoop(null)
+    const start = Math.min(position, duration - minWidth)
+    setLoop([start, start + minWidth])
+  }
+  const title = playing ? 'Pause' : 'Play'
+  return (
+    <section className="console" aria-label="Playback">
+      <div
+        className="timeline"
+        onPointerMove={(e) => {
+          if (e.pointerType !== 'mouse' || !duration) return
+          const r = e.currentTarget.getBoundingClientRect()
+          setHover(clamp((e.clientX - r.left) / r.width, 0, 1))
+        }}
+        onPointerLeave={() => setHover(null)}
+      >
+        <div className="wave overview transport-timeline">
+          <Wave values={values} bars={440} />
+          {loop && <div className="window" />}
+          <div className="cursor timeline-playhead" />
+          <Seek label="Playback position" player={player} seek={seek} />
+          {loop && !exporting && <LoopRange duration={duration} loop={loop} change={setLoop} />}
+        </div>
+        <div className="ticks" aria-hidden="true">
+          {duration > 0 &&
+            Array.from({ length: divisions + 1 }, (_, i) => (
+              <span key={i} style={{ '--point': (i * 100) / divisions + '%' }}>
+                {clock((duration * i) / divisions)}
+              </span>
             ))}
-
-            {/* Playhead Handle in Ruler */}
-            <div
-                className="ruler-playhead"
-                style={{ left: `${duration ? (currentTime / duration) * 100 : 0}%` }}
+          {hover !== null ? (
+            <output className="cue-time" style={{ '--cue': hover * 100 + '%' }}>
+              {clock(hover * duration)}
+            </output>
+          ) : (
+            loop && (
+              <output
+                className="loopLabel"
+                style={{ left: 'clamp(62px,' + ((loop[0] + loop[1]) * pct) / 2 + '%,100% - 62px)' }}
+              >
+                {intervalLabel(loop)}
+              </output>
+            )
+          )}
+        </div>
+      </div>
+      <div className="transport">
+        <div className="playset flex">
+          <button
+            className="icon"
+            title="Go to start"
+            aria-label="Go to start"
+            disabled={!duration}
+            onClick={() => seek(loop?.[0] || 0)}
+          >
+            <Icon name="start" size={20} />
+          </button>
+          <button className="play solid" title={title} aria-label={title} onClick={toggle} disabled={!ready}>
+            <Icon name={playing ? 'pause' : 'play'} size={23} />
+          </button>
+          <button
+            className="icon"
+            title="Back 5 seconds"
+            aria-label="Back 5 seconds"
+            disabled={!duration}
+            onClick={() => seek(Math.max(loop?.[0] || 0, position - 5))}
+          >
+            <Icon name="rewind" size={21} />
+          </button>
+        </div>
+        <div className="counter">
+          <strong>{clock(position)}</strong>
+          <span>/</span>
+          <span>{clock(duration)}</span>
+        </div>
+        {!exporting && (
+          <div className="loop-tools flex">
+            <button className="soft" disabled={!duration} aria-pressed={!!loop} onClick={toggleLoop}>
+              <Icon name="loop" />
+              Loop
+            </button>
+            <label
+              className={'speed' + (speed === 1 ? '' : ' changed')}
+              title="Playback speed · Keeps the same pitch"
             >
-                <div className="playhead-triangle"></div>
-            </div>
+              <Icon name="speed" size={16} />
+              <select
+                value={speed}
+                aria-label="Playback speed"
+                onChange={(e) => setSpeed(Number(e.target.value))}
+              >
+                {[0.5, 0.75, 0.9, 1].map((n) => (
+                  <option key={n} value={n}>
+                    {n}×
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" size={13} />
+            </label>
+          </div>
+        )}
+        <div className="master flex">
+          <button
+            className="icon"
+            aria-label={master ? 'Mute playback' : 'Unmute playback'}
+            onClick={() => {
+              if (master) priorVolume.current = master
+              setMaster(master ? 0 : priorVolume.current)
+            }}
+          >
+            <Icon name={master ? 'sound' : 'off'} />
+          </button>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step=".01"
+            className="gain"
+            style={{ '--fill': master * 100 + '%' }}
+            aria-label="Listening volume"
+            value={master}
+            onChange={(e) => setMaster(e.target.valueAsNumber)}
+          />
         </div>
-    );
-};
-
-
-
-const TransportBar = ({
-    isPlaying,
-    togglePlay,
-    currentTime,
-    duration,
-    mainVolume,
-    setMainVolume,
-    handleMouseDown,
-    onRulerReady
-}) => {
-    return (
-        <div className="transport-bar">
-            {/* Left Box: Controls (220px) */}
-            <div className="transport-left">
-
-                {/* Top: Time Display */}
-                <div className="lcd-display">
-                    <span className="lcd-time">{formatTime(currentTime, true)}</span>
-                    <span className="lcd-duration"> / {formatTime(duration)}</span>
-                </div>
-
-                {/* Bottom: Play Controls & Volume */}
-                <div className="controls-row">
-                    <button
-                        className={`control-btn ${isPlaying ? 'active' : ''}`}
-                        onClick={togglePlay}
-                        title={isPlaying ? "Pause" : "Play"}
-                    >
-                        {isPlaying ? <PauseIcon size={20} fill="currentColor" stroke="none" /> : <PlayIcon size={20} fill="currentColor" stroke="none" />}
-                    </button>
-
-                    <div className="vol-wrapper">
-                        <VolumeIcon size={16} />
-                        <div className="vol-slider-container">
-                            <input
-                                type="range"
-                                min="0" max="1" step="0.01"
-                                value={mainVolume}
-                                onChange={(e) => setMainVolume(parseFloat(e.target.value))}
-                                className="styled-slider"
-                                title={`Master Volume: ${Math.round(mainVolume * 100)}%`}
-                            />
-                            <div
-                                className="vol-fill"
-                                style={{ width: `${mainVolume * 100}%` }}
-                            ></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {/* Right Box: Ruler (Flex) */}
-            <div className="transport-right">
-                <Ruler
-                    duration={duration}
-                    currentTime={currentTime}
-                    handleMouseDown={handleMouseDown}
-                    onReady={onRulerReady}
-                />
-            </div>
-        </div>
-    );
-};
-
-
-export default TransportBar;
+      </div>
+    </section>
+  )
+}

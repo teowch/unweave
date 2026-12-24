@@ -62,7 +62,6 @@ const window = {
     height: 900,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#0a0a0f',
 };
 
 module.exports = {

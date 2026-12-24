@@ -49,27 +49,32 @@ Build output goes to `frontend/dist/` and is bundled into Electron packages from
 
 ## Import and selection checks
 
-New imports default to Six stems (`htdemucs_6s`) only. The other presets are
-Vocals + instrumental and Four stems. Advanced separation exposes individual
-modules; changing them creates a Custom selection, while choosing a preset
-replaces that selection. Required dependencies are included automatically.
-Unavailable presets are disabled and never silently substituted.
+New imports default to **Six parts** (`htdemucs_6s`). The **In the mixer** selector
+also offers **Four parts** and **Vocals and instrumental**. Expand **Extra parts**
+to add vocal splits or an instrumental. The preview updates immediately and
+required steps are automatic. Switching presets keeps compatible extras.
+Use **Parts → Separate more** to try alternate models after import.
+The selected preset runs first and opens in the mixer, including after recovery.
+The app keeps the initial mix in the local profile alongside other mix settings.
 
-Run `npm test` for dependency-selection and source-validation tests. CI runs
-these alongside lint and build. The desktop smoke test covers option-loading
-failures/retry, unavailable presets, Custom selection, invalid URLs, and actual
+Run `npm test` for dependency selection, previews and source validation. CI runs
+these alongside lint and build. The desktop tests cover option loading,
+retry, unavailable presets, extra parts, invalid URLs and actual
 six-stem file processing. See [desktop E2E coverage](../tests/e2e/README.md).
 
 ## Editor Notes
 
 The editor currently supports:
 
-- per-stem waveform loading
-- shared transport playback
-- per-stem volume, mute, solo, and pan state
-- waveform seeking and stem download/remove actions
+- a combined overview and per-part waveforms on a shared playback clock
+- draggable loop ranges, practice speed and original comparison
+- per-part volume, mute, solo, pan and lock controls with reset and undo
+- local mix recall, waveform seeking and selection through the Parts dialog
+- stereo WAV and selected ZIP downloads for a song or loop
 
 ## Related Docs
+
+- [Songs and mixer](../docs/ui-redesign.md)
 
 - [Project Overview](../README.md)
 - [Backend Guide](../backend/README.md)

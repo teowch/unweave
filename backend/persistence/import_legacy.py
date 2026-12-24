@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 
-AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac"}
+from persistence.module_state import AUDIO_EXTENSIONS
 
 
 def classify_relative_path(relative_path):

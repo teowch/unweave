@@ -1,0 +1,49 @@
+/* The caption contains the same navigation as the web app. The overlay's
+   actual bounds change with DPI, zoom and maximize/restore on Windows. */
+body:has(#window-titlebar) {
+  /* The 1px rule must sit below the native buttons, which paint over HTML. */
+  --caption-height: calc(max(54px, env(titlebar-area-height, 0px)) + 1px);
+  --view-height: calc(100dvh - var(--caption-height));
+}
+
+#window-titlebar {
+  z-index: 10;
+  min-height: 0;
+  height: var(--caption-height);
+  background: var(--top);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+#window-titlebar .nav {
+  margin-left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 100%);
+  height: 100%;
+  gap: 12px;
+  padding: 0 16px 0 20px;
+  border: 0;
+  flex-wrap: nowrap;
+}
+
+#window-titlebar .nav::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+}
+
+#window-titlebar :is(button, a, input, select) {
+  -webkit-app-region: no-drag;
+}
+
+#window-titlebar + #root .app-container {height: var(--view-height)}
+#window-titlebar + #root .recovery-prompt {top: var(--caption-height)}
+#window-titlebar + #root .recovery-prompt__dialog {max-height: calc(var(--view-height) - 36px)}
+
+@media (display-mode: fullscreen) {
+  #window-titlebar .nav::after {display: none}
+  #window-titlebar .nav {width: 100%; margin: 0}
+}

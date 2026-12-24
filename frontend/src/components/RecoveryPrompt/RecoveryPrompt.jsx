@@ -43,6 +43,7 @@ const RecoveryPrompt = ({
   }, [recoveryJob?.jobId, confirmingDiscard])
 
   useEffect(() => {
+    if (!recoveryJob) return undefined
     const handleKeyDown = (event) => {
       if (event.key !== 'Tab' || !dialogRef.current) {
         if (event.key === 'Escape') {
@@ -74,7 +75,7 @@ const RecoveryPrompt = ({
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [])
+  }, [recoveryJob])
 
   if (!recoveryJob) {
     return null

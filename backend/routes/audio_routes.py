@@ -12,6 +12,7 @@ from functools import wraps
 from uuid import uuid4
 from datetime import datetime
 from utils.sanitize import get_ascii_prefix, sanitize_filename
+from services.import_control import ImportCancelled, can_cancel, new_import, request_cancel
 
 
 def is_valid_url(url: str) -> bool:
@@ -66,7 +67,18 @@ def get_modules():
 @audio_bp.route('/active', methods=['GET'])
 def get_active_processing():
     active_snapshot = project_service.get_active_processing_job_snapshot()
+    if active_snapshot and can_cancel(active_snapshot['job']['project_id']):
+        active_snapshot = {**active_snapshot, 'can_cancel': True}
     return jsonify({'active_job': active_snapshot}), 200
+
+
+@audio_bp.route('/processing/<job_id>/cancel', methods=['POST'])
+def cancel_import(job_id):
+    job = project_service.get_active_processing_job_snapshot()
+    if (not job or job['job']['id'] != job_id or job['job']['state'] != 'running'
+            or not request_cancel(job['job']['project_id'])):
+        return jsonify(error='This separation is no longer cancellable.'), 409
+    return jsonify(stopping=True), 202
 
 
 @audio_bp.route('/processing/<job_id>/recover', methods=['POST'])
@@ -208,6 +220,7 @@ def process_audio(processing_lease):
 
         filename = sanitize_filename(secure_filename(file.filename))
         original_display_name = os.path.splitext(file.filename)[0]
+        original_display_name = request.form.get('name', '').strip()[:80] or original_display_name
         filename_no_ext = os.path.splitext(filename)[0]
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
         project_id = f"{timestamp}_{get_ascii_prefix(filename_no_ext)}_{uuid4().hex[:12]}"
@@ -220,8 +233,12 @@ def process_audio(processing_lease):
         sse_message_handler.set_project_id(project_id)
 
         try:
-            result = audio_service.process_separation(project_id, filename, modules_to_run, sse_message_handler, display_name=original_display_name)
+            with new_import(project_id):
+                result = audio_service.process_separation(project_id, filename, modules_to_run, sse_message_handler, display_name=original_display_name)
             return jsonify(result), 200
+        except ImportCancelled as exc:
+            project_service.discard_project(project_id)
+            return jsonify(error=str(exc)), 409
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -262,9 +279,15 @@ def process_url(processing_lease):
             project_id = f"{timestamp}_{get_ascii_prefix(temp_project_id)}_{uuid4().hex[:12]}"
             state["job_id"] = project_id
             sse_message_handler.set_project_id(project_id)
-            result = audio_service.process_url(project_id, url, modules_to_run, sse_message_handler)
+            options = {}
+            if isinstance(data.get('name'), str) and data['name'].strip():
+                options['display_name'] = data['name'].strip()[:80]
+            with new_import(project_id):
+                result = audio_service.process_url(project_id, url, modules_to_run, sse_message_handler, **options)
             return jsonify(result), 200
-
+    except ImportCancelled as exc:
+        project_service.discard_project(project_id)
+        return jsonify(error=str(exc)), 409
     except Exception as e:
         import traceback
         traceback.print_exc()

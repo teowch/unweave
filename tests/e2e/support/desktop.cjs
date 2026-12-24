@@ -107,7 +107,7 @@ class Desktop {
     }).toBeTruthy();
     this.page.on('pageerror', error => this.rendererErrors.push(error.message));
     this.page.on('console', message => this.log(`renderer:${message.type()}`, message.text()));
-    await expect(this.page.locator('.sidebar')).toBeVisible();
+    await expect(this.page.locator('.app-container')).toBeVisible();
   }
 
   async closeApp() {
@@ -126,20 +126,34 @@ class Desktop {
     return (await response.json()).active_job;
   }
 
-  async database() {
-    // Read-only evidence. These tests never seed or rewrite job state.
+  async database({ afterCrash = false } = {}) {
+    let file = path.join(this.library, '.unweave/metadata.db');
+    if (afterCrash) {
+      // A forced stop can leave a hot journal. Let SQLite recover a copy
+      // so the app still sees the original interrupted state on restart.
+      if (this.backend?.exitCode === null && this.backend.signalCode === null) {
+        throw new Error('Stop the backend before copying its database');
+      }
+      const dir = await fs.mkdtemp(path.join(this.workspace, 'interrupted-'));
+      const copy = path.join(dir, 'metadata.db');
+      await fs.copyFile(file, copy);
+      for (const suffix of ['-journal', '-wal']) {
+        try { await fs.copyFile(file + suffix, copy + suffix); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+      file = copy;
+    }
     const code = [
       'import sqlite3, json, sys',
       'from pathlib import Path',
-      'db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)',
+      'db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=" + sys.argv[2], uri=True)',
       'db.row_factory = sqlite3.Row',
       'result = {table: [dict(row) for row in db.execute("SELECT * FROM " + table)] for table in ("projects", "project_files", "processing_jobs", "processing_batches")}',
       'for row in result["processing_batches"]: row["output_paths"] = json.loads(row["output_paths"])',
       'print(json.dumps(result))',
       'db.close()',
     ].join('\n');
-    const { stdout } = await runFile(this.python, ['-B', '-c', code,
-      path.join(this.library, '.unweave/metadata.db')], { windowsHide: true });
+    const { stdout } = await runFile(this.python, ['-B', '-c', code, file, afterCrash ? 'rw' : 'ro'], { windowsHide: true });
     return JSON.parse(stdout);
   }
 

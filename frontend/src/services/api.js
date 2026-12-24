@@ -83,9 +83,10 @@ export const downloadStem = async (trackId, stemName) => {
  * @param {string} temp_project_id - Temporary project ID for SSE tracking
  * @returns {Promise<Object>} Response data with track ID
  */
-export const processFile = async (file, modules, temp_project_id) => {
+export const processFile = async (file, modules, temp_project_id, name) => {
     const formData = new FormData();
     formData.append('file', file);
+    if (name) formData.append('name', name);
     formData.append('modules', JSON.stringify(modules));
     formData.append('temp_project_id', temp_project_id);
     const response = await axios.post(`${API_BASE}/process`, formData);
@@ -99,8 +100,8 @@ export const processFile = async (file, modules, temp_project_id) => {
  * @param {string} temp_project_id - Unique ID for SSE tracking
  * @returns {Promise<Object>} Response data with track ID
  */
-export const processUrl = async (url, modules, temp_project_id) => {
-    const response = await axios.post(`${API_BASE}/process-url`, { url, modules, temp_project_id });
+export const processUrl = async (url, modules, temp_project_id, name) => {
+    const response = await axios.post(`${API_BASE}/process-url`, { url, modules, temp_project_id, name });
     return response.data;
 };
 
@@ -164,6 +165,14 @@ export const deleteTrack = async (trackId) => {
     const response = await axios.delete(`${API_BASE}/delete/${trackId}`);
     return response.data;
 };
+
+export async function renameTrack(id, name) {
+    return (await axios.patch(`${API_BASE}/project/${encodeURIComponent(id)}`, { name })).data;
+}
+
+export async function exportAudio(id, options) {
+    return (await axios.post(`${API_BASE}/project/${encodeURIComponent(id)}/export`, options, { responseType: 'blob' })).data;
+}
 
 
 
@@ -250,6 +259,8 @@ export const discardProcessing = async (jobId) => {
     const response = await axios.post(`${API_BASE}/processing/${jobId}/discard`);
     return response.data;
 };
+
+export const cancelSeparation = jobId => axios.post(`${API_BASE}/processing/${encodeURIComponent(jobId)}/cancel`);
 
 /**
  * Get system information for settings page

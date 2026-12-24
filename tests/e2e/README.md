@@ -24,12 +24,52 @@ for example Xvfb).
 
 ## What it verifies
 
-One test starts the real Flask API, Vite renderer, and Electron application. It
+`window.spec.cjs` checks the integrated Windows title bar, including the
+space reserved for native controls, the draggable region, navigation at
+900 × 600, maximize, minimize, restore and shutdown. It checks that the
+Settings gear stays in the title bar and that the page title and Done button
+share the second row. It checks Auto, Light and Dark against the page and
+native window colors, verifies that the selected theme survives reload, and
+confirms that Ribbon stays monochrome as the accent changes.
+
+`settings.spec.cjs` checks System and the comparison page at 900 × 600.
+It opens **Compare separations** from Add song, checks alignment across presets,
+track labels, selection indicators and the separate Model details table. It verifies
+that Back and Escape restore the draft and its selected extras.
+It also checks keyboard navigation, CPU and missing-data states, retry, and
+the GPU setup explanation without running the installer.
+
+`songs.spec.cjs` separates the bundled demo and queues another recording.
+It checks draggable loop handles, appearance changes, saved mix controls,
+rename and delete gestures, and cancellation. The mixer preview in Settings
+must reflect the appearance choices without any interactive elements.
+An analyser reads the Web Audio graph after panning to verify audio from
+both the mix and the original. The original WAV must also be seekable and
+report the expected 16-second duration through the Electron protocol.
+Opening Settings pauses playback. Returning to the mixer or Export preserves
+the mix and the selected tracks. The desktop test also checks WAV rendering and verifies that the selected
+ZIP entry matches the stored stem byte for byte. Use a dedicated output
+directory such as `npm run test:e2e -- --output test-results/studio` to
+keep other test results when starting a new run.
+
+`import.spec.cjs` checks mixer presets, inline extra parts, the automatic
+instrumental and the live preview. It verifies that alternate models stay out
+of Add song, that extras survive a preset change and that they can be cleared
+separately. It also checks multiple file drops, the full set of options in a
+900 × 600 window, and the draft and scroll position after a visit to Settings.
+
+`parts.spec.cjs` uses the demo recording and runs the six-part and four-part models in sequence.
+It checks that returning from **Compare separations** restores the Separate more dialog
+with its selections and dependencies. It also checks background separation, version
+changes, mix persistence, and independent ZIP choices in a temporary library.
+
+`desktop.spec.cjs` starts the real Flask API, Vite renderer, and Electron application. It
 generates a four-second stereo WAV, uploads it through the UI, selects the
 default `htdemucs_6s` preset, and runs real inference. It reads `/api/active` while the
 job runs to exercise the recovery/hydration regression, checks the six expected
 stem files, opens the editor, loads a waveform, and exercises playback, mute,
-and the Hide context-menu action (including its locked state).
+and the Remove from mix action (including its locked state).
+
 It then restarts both Flask and Electron and verifies the project persists and
 can still be opened and played. Finally it seeds an interrupted job in the test
 database, clicks Rerun From Source in the actual recovery dialog, and verifies
@@ -37,7 +77,7 @@ real inference completes and playback still works. Uncaught renderer errors fail
 
 Before processing, the smoke test temporarily mocks only the module catalog to
 verify load failure, retry, an empty catalog, and a missing default preset. It
-then restores the real endpoint, checks preset/Custom dependency selection and
+then restores the real endpoint, checks presets, extra parts and
 invalid URL feedback, and captures import screenshots at 900×600 and 1400×900.
 Processing, separation outputs, playback, and recovery are not mocked. The synthetic tone
 checks pipeline integration, not perceptual separation quality. The test allows
@@ -56,7 +96,7 @@ fail backend startup or inference.
 server bound to loopback on an automatically assigned port. It serves a generated
 90-second stereo WAV, with enough inference segments to observe a real interruption.
 Each test submits the URL through Electron, downloads and
-converts the entire track, selects four-stem then six-stem separation, and
+converts the entire track, selects four parts with an extra instrumental, and
 force-kills only its own Flask process after the first module completes and the
 second reports nonzero inference progress. It then closes Electron and restarts
 both processes using the same isolated library. No job state is seeded or
@@ -72,9 +112,12 @@ rewritten by these tests.
   library card are gone.
 
 All three assert that both recovery choices and Discard are offered after the
-real interruption. Recovered projects must contain all ten stems and waveform
-JSON files and open in the editor. Read-only SQLite snapshots, checksums,
-screenshots, logs, and traces are kept in `test-results` for diagnosis.
+real interruption. Recovered projects must contain all six stems and waveform
+JSON files, show five distinct parts with two vocal versions, and open the
+selected four-part mix. Immediately after the forced stop, the test reads a copy of the database
+and its journal so SQLite can roll back an unfinished write without changing
+the test library. Snapshots, checksums, screenshots, logs and traces are kept
+in `test-results` for diagnosis.
 
 The default suite needs no external audio service. Model weights must already be
 cached to run without internet; uncached weights are downloaded by the real runtime.

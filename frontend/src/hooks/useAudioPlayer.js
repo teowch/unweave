@@ -1,170 +1,147 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { clamp } from '../services/studio'
 
-export const useAudioPlayer = () => {
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [currentTime, setCurrentTime] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const [mainVolume, setMainVolume] = useState(0.5);
+// A single media clock drives all needles, seeks and loops. Keep muted tracks
+// running so switching between the original and a solo needs no new load.
+export function useAudioPlayer({ initial, inputs, levels, pans, speed, loop, onPosition, suspended }) {
+  const media = useRef(new Map())
+  const context = useRef(null)
+  const [position, setPosition] = useState(initial)
+  const [playing, setPlaying] = useState(false)
+  const [error, setError] = useState('')
+  const [lengths, setLengths] = useState({})
+  const clock = useRef(initial)
+  const duration = Math.max(0, ...Object.values(lengths))
+  const ready = inputs.length > 0 && inputs.every((id) => lengths[id] > 0)
+  const last = useRef({})
 
-    // Refs
-    const wsRefs = useRef({}); // Map: stemId -> WaveSurfer instance
-    const isScrubbingRef = useRef(false);
-    const sliderRef = useRef(false);
-    const playheadBaseTimeRef = useRef(0);
-    const playheadStartedAtRef = useRef(null);
+  function pause() {
+    for (const { el } of media.current.values()) el.pause()
+    setPlaying(false)
+  }
+  function seek(t) {
+    const time = clamp(t, 0, duration)
+    clock.current = time
+    for (const { el } of media.current.values()) {
+      if (el.readyState) el.currentTime = Math.min(el.duration, time)
+    }
+    setPosition(time)
+  }
+  function play() {
+    if (!ready) return
+    setError('')
+    if (clock.current >= duration || (loop && (clock.current < loop[0] || clock.current >= loop[1])))
+      seek(loop?.[0] || 0)
+    const ctx = (context.current ||= new AudioContext())
+    const requests = [ctx.resume()]
+    for (const [id, entry] of media.current) {
+      const { el } = entry
+      if (!el.readyState) continue
+      if (!entry.pan) {
+        entry.node = ctx.createMediaElementSource(el)
+        entry.pan = ctx.createStereoPanner()
+        entry.node.connect(entry.pan).connect(ctx.destination)
+      }
+      entry.pan.pan.value = pans[id] || 0
+      el.volume = levels[id] || 0
+      el.playbackRate = speed
+      el.preservesPitch = true
+      const target = Math.min(el.duration, clock.current)
+      if (Math.abs(el.currentTime - target) > 0.005) el.currentTime = target
+      if (el.currentTime < el.duration) requests.push(el.play())
+    }
+    setPlaying(true)
+    Promise.all(requests).catch((e) => {
+      if (e.name !== 'AbortError') {
+        pause()
+        setError('Playback failed. Reopen the song to retry.')
+      }
+    })
+  }
+  const register = useCallback((id, el) => {
+    const existing = media.current.get(id)
+    if (!el) {
+      existing?.el.pause()
+      existing?.node?.disconnect()
+      existing?.pan?.disconnect()
+      media.current.delete(id)
+    } else if (!existing) {
+      el.volume = 0
+      media.current.set(id, { el })
+    }
+  }, [])
+  function loaded(id, el) {
+    if (!Number.isFinite(el.duration)) return
+    el.currentTime = Math.min(el.duration, clock.current)
+    setLengths((old) => ({ ...old, [id]: el.duration }))
+    if (playing) play()
+  }
 
-    // Refs for stable callback access (avoids re-creating registerWaveSurfer)
-    const currentTimeRef = useRef(currentTime);
-    const mainVolumeRef = useRef(mainVolume);
-    const durationRef = useRef(duration);
-
-    useEffect(() => { currentTimeRef.current = currentTime; }, [currentTime]);
-    useEffect(() => { mainVolumeRef.current = mainVolume; }, [mainVolume]);
-    useEffect(() => { durationRef.current = duration; }, [duration]);
-
-    const getClockTime = useCallback(() => {
-        if (!isPlaying || playheadStartedAtRef.current == null) {
-            return currentTimeRef.current;
+  useLayoutEffect(() => {
+    last.current = { loop, speed, duration, onPosition, seek, pause }
+    for (const [id, { el, pan }] of media.current) {
+      const vol = levels[id] || 0
+      if (el.volume !== vol) el.volume = clamp(vol, 0, 1)
+      if (el.playbackRate !== speed) el.playbackRate = speed
+      if (pan && pan.pan.value !== (pans[id] || 0)) pan.pan.value = pans[id] || 0
+    }
+  })
+  useEffect(() => {
+    return () => {
+      void context.current?.close()
+      context.current = null
+    }
+  }, [])
+  useEffect(() => {
+    if (!playing) return
+    if (suspended) {
+      last.current.pause()
+      return
+    }
+    let previous = 0
+    const tick = () => {
+      const { loop, duration, seek, pause, onPosition } = last.current
+      const elements = [...media.current.values()].map((v) => v.el).filter((el) => el.readyState)
+      const leader = elements.filter(el => !el.seeking && Number.isFinite(el.duration)).reduce(
+        (longest, el) => (!longest || el.duration > longest.duration ? el : longest),
+        null,
+      )
+      if (!leader) return
+      const t = leader.currentTime
+      if (loop && (t >= loop[1] || leader.ended || t < loop[0] - 0.03)) {
+        seek(loop[0])
+        for (const el of elements) if (el.paused) el.play().catch(() => {})
+        return
+      }
+      if (leader.ended || t >= duration) {
+        pause()
+        seek(duration)
+        return
+      }
+      if (performance.now() - previous > 500) {
+        for (const el of elements) {
+          if (!el.seeking && t < el.duration && Math.abs(el.currentTime - t) > 0.055) el.currentTime = t
         }
-
-        const elapsed = (performance.now() - playheadStartedAtRef.current) / 1000;
-        const nextTime = playheadBaseTimeRef.current + elapsed;
-
-        if (durationRef.current > 0) {
-            return Math.min(nextTime, durationRef.current);
-        }
-
-        return nextTime;
-    }, [isPlaying]);
-
-    const syncCurrentTime = useCallback(() => {
-        if (isScrubbingRef.current || sliderRef.current) {
-            return;
-        }
-
-        const nextTime = getClockTime();
-        if (Math.abs(nextTime - currentTimeRef.current) > 0.02) {
-            setCurrentTime(nextTime);
-        }
-    }, [getClockTime]);
-
-    useEffect(() => {
-        if (!isPlaying) {
-            return undefined;
-        }
-
-        const handleVisibilitySync = () => {
-            syncCurrentTime();
-        };
-
-        document.addEventListener('visibilitychange', handleVisibilitySync);
-        window.addEventListener('focus', handleVisibilitySync);
-        syncCurrentTime();
-
-        let animationFrame = null;
-        const loop = () => {
-            syncCurrentTime();
-            animationFrame = requestAnimationFrame(loop);
-        };
-        loop();
-
-        return () => {
-            document.removeEventListener('visibilitychange', handleVisibilitySync);
-            window.removeEventListener('focus', handleVisibilitySync);
-            if (animationFrame) {
-                cancelAnimationFrame(animationFrame);
-            }
-        };
-    }, [isPlaying, syncCurrentTime]);
-
-    const registerWaveSurfer = useCallback((id, ws) => {
-        if (ws) {
-            wsRefs.current[id] = ws;
-            // Sync new instance to global state (reads from refs for latest values)
-            ws.setVolume(mainVolumeRef.current);
-            ws.setTime(currentTimeRef.current);
-
-            // Update duration if not set
-            const d = ws.getDuration();
-            if (d > 0 && Math.abs(d - durationRef.current) > 0.1) {
-                setDuration(d);
-            }
-            ws.on('ready', () => {
-                setDuration(prev => Math.max(prev, ws.getDuration()));
-            });
-        } else {
-            delete wsRefs.current[id];
-        }
-    }, []);
-
-    const togglePlay = useCallback(() => {
-        setIsPlaying(prev => {
-            const next = !prev;
-            if (next) {
-                playheadBaseTimeRef.current = currentTimeRef.current;
-                playheadStartedAtRef.current = performance.now();
-            } else {
-                const pausedTime = getClockTime();
-                playheadBaseTimeRef.current = pausedTime;
-                playheadStartedAtRef.current = null;
-                setCurrentTime(pausedTime);
-            }
-            Object.values(wsRefs.current).forEach(ws => {
-                if (next) ws.play();
-                else ws.pause();
-            });
-            return next;
-        });
-    }, [getClockTime]);
-
-    const seek = useCallback((time) => {
-        playheadBaseTimeRef.current = time;
-        playheadStartedAtRef.current = isPlaying ? performance.now() : null;
-        setCurrentTime(time);
-        Object.values(wsRefs.current).forEach(ws => {
-            ws.setTime(time);
-        });
-    }, [isPlaying]);
-
-    const clampMasterVolume = (value, fallback = mainVolumeRef.current ?? 0.5) => {
-        if (typeof value === 'number' && Number.isFinite(value)) {
-            return Math.min(Math.max(value, 0), 1);
-        }
-        if (typeof fallback === 'number' && Number.isFinite(fallback)) {
-            return Math.min(Math.max(fallback, 0), 1);
-        }
-        return 0.5;
-    };
-
-    const setVolume = useCallback((vol) => {
-        setMainVolume(clampMasterVolume(vol));
-        // Note: Individual stem volume logic (mute/solo) should be handled by the consumer (EditorView)
-        // possibly by passing a specific volume to the StemRow, which multiplies by mainVolume.
-        // But if we want global volume, we can do it here if we track stem states?
-        // Better: let EditorView calculate effective volume = stemVol * mainVol
-        // and call setVolume on the WS instance directly?
-        // OR: useAudioPlayer exposes a `updateVolume(id, vol)`?
-        // For now, simplest split: EditorView manages "Logic Mixer", useAudioPlayer manages "Transport".
-    }, []);
-
-    // When isPlaying changes, ensure sync
-    useEffect(() => {
-        Object.values(wsRefs.current).forEach(ws => {
-            if (isPlaying) ws.play();
-            else ws.pause();
-        });
-    }, [isPlaying, syncCurrentTime]);
-
-    return {
-        isPlaying,
-        currentTime,
-        duration,
-        mainVolume,
-        setMainVolume: setVolume,
-        togglePlay,
-        seek,
-        registerWaveSurfer,
-        sliderRef,
-        isScrubbingRef
-    };
-};
+        previous = performance.now()
+      }
+      clock.current = t
+      setPosition(t)
+      onPosition(t)
+    }
+    const timer = setInterval(tick, 25)
+    return () => clearInterval(timer)
+  }, [playing, suspended])
+  return {
+    playing,
+    position,
+    duration,
+    ready,
+    seek,
+    pause,
+    toggle: playing ? pause : play,
+    register,
+    loaded,
+    error,
+    setError,
+  }
+}

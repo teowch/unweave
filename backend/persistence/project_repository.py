@@ -30,6 +30,13 @@ class ProjectRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def rename_project(self, project_id, name):
+        with self.database.transaction() as connection:
+            return connection.execute(
+                "UPDATE projects SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (name, project_id),
+            ).rowcount == 1
+
     def get_project(self, project_id):
         with self.database.connect() as connection:
             row = connection.execute(

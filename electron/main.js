@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const config = require('./config');
@@ -57,14 +57,44 @@ let mainWindow = null;
 // Works in both dev and prod — marker file is in backendCwd.
 const needsSetup = !isSetupComplete();
 
+// The renderer owns the header. Electron keeps the native hit targets for
+// resizing, the system menu, and Windows Snap Layouts.
+const integratedTitleBar = process.platform === 'win32' || process.platform === 'linux';
+
+// Match --base and --top in studio.css, including the area Windows paints
+// over the right side of the header.
+function windowColors(dark) {
+    return {
+        backgroundColor: dark ? '#15161b' : '#fcfcfe',
+        titleBarOverlay: {
+            height: 54,
+            color: dark ? '#1b1c23' : '#ffffff',
+            symbolColor: dark ? '#cfcedc' : '#605f72',
+        },
+    };
+}
+
+ipcMain.on('set-window-theme', (event, dark) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || typeof dark !== 'boolean') return;
+    const colors = windowColors(dark);
+    mainWindow.setBackgroundColor(colors.backgroundColor);
+    if (integratedTitleBar) mainWindow.setTitleBarOverlay(colors.titleBarOverlay);
+});
+
 function createWindow() {
+    const colors = windowColors(nativeTheme.shouldUseDarkColors);
     mainWindow = new BrowserWindow({
         width: config.window.width,
         height: config.window.height,
         minWidth: config.window.minWidth,
         minHeight: config.window.minHeight,
         title: 'Unweave',
-        backgroundColor: config.window.backgroundColor,
+        icon: path.join(__dirname, 'assets', 'icon.png'),
+        ...(integratedTitleBar && {
+            titleBarStyle: 'hidden',
+            titleBarOverlay: colors.titleBarOverlay,
+        }),
+        backgroundColor: colors.backgroundColor,
         show: false, // Don't show until ready
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
@@ -72,9 +102,14 @@ function createWindow() {
             nodeIntegration: false,
             sandbox: false, // Needed for preload to use require()
             // Pass setup-required flag to preload via command line args
-            additionalArguments: needsSetup ? ['--setup-required'] : [],
+            additionalArguments: [
+                ...(needsSetup ? ['--setup-required'] : []),
+                ...(integratedTitleBar ? ['--integrated-title-bar'] : []),
+            ],
         },
     });
+
+    if (integratedTitleBar) mainWindow.setMenu(null);
 
     // Show when ready to avoid white flash
     mainWindow.once('ready-to-show', () => {
@@ -84,7 +119,9 @@ function createWindow() {
     // Load the frontend
     if (config.isDev) {
         mainWindow.loadURL(config.FRONTEND_DEV_URL);
-        mainWindow.webContents.openDevTools({ mode: 'detach' });
+        if (process.env.UNWEAVE_DEVTOOLS === '1') {
+            mainWindow.webContents.openDevTools({ mode: 'detach' });
+        }
     } else {
         mainWindow.loadFile(path.join(config.paths.frontendDist, 'index.html'));
     }

@@ -2,6 +2,8 @@
 
 Date: 2026-09-11
 
+See [Songs and mixer](ui-redesign.md) for the current Unweave design, separation queue, playback controls and export formats. The original audit below records the earlier state.
+
 Status: source-code audit, interactive screen proposal, and implemented import presets. The import screen has now been inspected through desktop E2E screenshots at 1400x900 and 900x600; its file processing and URL recovery paths passed. The owner selected music practice AND stem extraction for remixing. Runtime visual and keyboard verification remains pending: this session's browser inventory was empty and creating a local preview tab returned "Browser is not available: iab". The broader desktop audit and export verification remain pending.
 
 ## Product decision

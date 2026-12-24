@@ -1,4 +1,5 @@
-const { protocol, net } = require('electron');
+const { protocol } = require('electron');
+const { Readable } = require('node:stream');
 const path = require('path');
 const fs = require('fs');
 const config = require('./config');
@@ -13,6 +14,31 @@ const MIME_TYPES = {
     '.ogg': 'audio/ogg',
     '.json': 'application/json',
 };
+
+// Chromium probes the end of some recordings before it reports a duration.
+// Preserve byte ranges for seeks instead of returning the full file every time.
+function audioResponse(request, file, type) {
+    const { size } = fs.statSync(file);
+    const range = request.headers.get('range');
+    const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes' };
+    let start = 0;
+    let end = size - 1;
+    if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
+        if (match) {
+            start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+            if (match[1] && match[2]) end = Math.min(end, Number(match[2]));
+        }
+        if (!match || start > end || start >= size) {
+            return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + size } });
+        }
+        headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + size;
+    }
+    headers['Content-Length'] = String(end - start + 1);
+    const stream = request.method === 'HEAD' || !size
+        ? null : Readable.toWeb(fs.createReadStream(file, { start, end }));
+    return new Response(stream, { status: range ? 206 : 200, headers });
+}
 
 /**
  * Register the `unweave://` custom protocol.
@@ -60,7 +86,7 @@ function registerProtocol() {
             // Security: prevent path traversal
             const resolvedPath = path.resolve(filePath);
             const resolvedBase = path.resolve(config.paths.library);
-            if (!resolvedPath.startsWith(resolvedBase)) {
+            if (!resolvedPath.startsWith(resolvedBase + path.sep)) {
                 return new Response('Forbidden: path traversal detected', {
                     status: 403,
                     headers: { 'Content-Type': 'text/plain' },
@@ -68,15 +94,19 @@ function registerProtocol() {
             }
 
             // Check file exists
-            if (!fs.existsSync(resolvedPath)) {
+            if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
                 return new Response(`File not found: ${fileName}`, {
                     status: 404,
                     headers: { 'Content-Type': 'text/plain' },
                 });
             }
 
-            // Stream the file
-            return net.fetch(`file://${resolvedPath}`);
+            const file = fs.realpathSync(resolvedPath);
+            const type = MIME_TYPES[path.extname(file).toLowerCase()];
+            if (!file.startsWith(fs.realpathSync(resolvedBase) + path.sep) || !type) {
+                return new Response('Unsupported library file', { status: 403 });
+            }
+            return audioResponse(request, file, type);
 
         } catch (err) {
             console.error('[Protocol] Error handling unweave:// request:', err);

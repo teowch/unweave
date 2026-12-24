@@ -5,11 +5,11 @@
     border: 1px solid var(--border-light);
     border-radius: 8px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-    min-width: 180px;
+    min-width: 158px;
     padding: 0.5rem 0;
     animation: contextMenuFadeIn 0.15s ease-out;
     backdrop-filter: blur(10px);
-    background: rgba(36, 36, 36, 0.95);
+    background: var(--bg-panel);
 }
 
 @keyframes contextMenuFadeIn {
@@ -33,7 +33,7 @@
     color: var(--text-main);
     text-align: left;
     cursor: pointer;
-    font-size: 0.9rem;
+    font-size: 13px; cursor:pointer;
     font-weight: 400;
     transition: all 0.15s ease;
     font-family: inherit;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import './SetupView.css';
 import { isElectron } from '../../services/api';
 import { CpuIcon, ZapIcon, CheckIcon, XIcon, ActivityIcon } from '../common/Icons';
@@ -16,6 +16,7 @@ import { CpuIcon, ZapIcon, CheckIcon, XIcon, ActivityIcon } from '../common/Icon
  */
 const SetupView = ({ onSetupComplete }) => {
     const navigate = useNavigate();
+    const { state } = useLocation();
     const [searchParams] = useSearchParams();
     const isRedetect = searchParams.get('mode') === 'redetect';
 
@@ -77,9 +78,9 @@ const SetupView = ({ onSetupComplete }) => {
     const handleDone = () => {
         if (onSetupComplete) onSetupComplete();
         if (isRedetect) {
-            navigate('/settings');
+            navigate('/settings', { state, replace: true });
         } else {
-            navigate('/split');
+            navigate('/library', { replace: true });
         }
     };
 
@@ -88,7 +89,6 @@ const SetupView = ({ onSetupComplete }) => {
         return (
             <div className="setup-container">
                 <div className="setup-not-available">
-                    <h2>GPU Setup</h2>
                     <p>GPU auto-setup is only available in the desktop app.</p>
                     <p>For web mode, install GPU packages manually in your Python environment.</p>
                 </div>
@@ -107,12 +107,10 @@ const SetupView = ({ onSetupComplete }) => {
     return (
         <div className="setup-container">
             <div className="setup-card">
-                {/* Header */}
                 <div className="setup-header">
                     <div className={`setup-status-icon ${statusClass}`}>
                         {statusIcon}
                     </div>
-                    <h1>{isRedetect ? 'GPU Re-detection' : 'Setting Up Unweave'}</h1>
                     <p>
                         {status === 'complete'
                             ? 'Setup complete — your environment is ready.'

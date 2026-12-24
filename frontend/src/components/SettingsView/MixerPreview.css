@@ -1,0 +1,46 @@
+.mixer-preview {
+  pointer-events: none;
+  user-select: none;
+}
+
+.sample-track span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sample-mix {
+  --pos: 38%;
+  width: 100%;
+  max-width: 450px;
+  background: var(--top);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding-inline: 16px;
+  box-shadow: 0 3px 10px #14152609;
+}
+
+.sample-overview {height: 52px; padding-block: 10px}
+.sample-track {
+  display: grid;
+  grid-template-columns: 80px 44px minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(8px, 1.25cqw, 18px);
+  height: calc(var(--row) * .7);
+  border-top: 1px solid var(--line);
+}
+.sample-track span {color: var(--ink)}
+.sample-track span svg {color: var(--tone)}
+.sample-pan {width: 100%}
+.studio .sample-track .wave-shape {height: 22px}
+
+@container (max-width: 910px) {
+  .mixer-preview {padding: 22px 18px 18px}
+  .sample-mix {padding-inline: 12px}
+}
+@container (max-width: 420px) {
+  .mixer-preview {padding: 14px}
+  .sample-track {grid-template-columns: 68px 34px minmax(0, 1fr)}
+}

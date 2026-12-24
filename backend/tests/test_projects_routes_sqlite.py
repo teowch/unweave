@@ -1,3 +1,9 @@
+from io import BytesIO
+from zipfile import ZipFile
+
+import numpy as np
+import pytest
+import soundfile as sf
 from flask import Flask
 from pathlib import Path
 
@@ -46,6 +52,52 @@ def _create_test_context(library_root, tmp_path, monkeypatch):
     app.register_blueprint(projects_routes.projects_bp, url_prefix="/api")
 
     return app.test_client(), project_service, file_service, sse_manager
+
+
+def test_rename_changes_title_without_moving_audio(library_root, tmp_path, monkeypatch):
+    client, _, _, _ = _create_test_context(library_root, tmp_path, monkeypatch)
+    url = f"/api/project/{PROJECT_ID}"
+    for invalid in (" ", "bad\nname", 1, "a" * 81):
+        assert client.patch(url, json={"name": invalid}).status_code == 400
+    assert client.patch("/api/project/absent", json={"name": "New"}).status_code == 404
+    assert client.patch(url, json={"name": "  Étude  "}).status_code == 200
+    assert client.get("/api/history").get_json()[0]["name"] == "Étude"
+    assert client.get(url).get_json()["history"]["original"] == "song.wav"
+    assert (library_root / PROJECT_ID / "song.wav").read_bytes() == b"audio"
+
+
+@pytest.mark.parametrize("kind", ["wav", "zip"])
+def test_export_renders_only_the_chosen_range(library_root, tmp_path, monkeypatch, kind):
+    client, _, _, _ = _create_test_context(library_root, tmp_path, monkeypatch)
+    name = "base_vocals.vocal.flac"
+    samples = np.zeros((48000, 2))
+    samples[4000:40000] = [0.25, 0.125]
+    sf.write(library_root / PROJECT_ID / name, samples, 8000)
+    part = {"name": name, "gain": 0.5, "pan": 1}
+    response = client.post(f"/api/project/{PROJECT_ID}/export",
+                           json={"kind": kind, "parts": [part], "range": [0.5, 5]})
+    assert response.status_code == 200
+    data = BytesIO(response.data)
+    if kind == "zip":
+        with ZipFile(data) as archive:
+            data = BytesIO(archive.read("base_vocals.vocal.wav"))
+    audio, rate = sf.read(data)
+    assert rate == 8000
+    assert audio.shape == (36000, 2)
+    expected = [0.25, 0.125] if kind == "zip" else [0, 0.1875]
+    assert np.allclose(audio, expected, atol=1e-6)
+
+
+def test_export_requires_valid_stems_and_controls(library_root, tmp_path, monkeypatch):
+    client, _, _, _ = _create_test_context(library_root, tmp_path, monkeypatch)
+    name = "base_vocals.vocal.flac"
+    sf.write(library_root / PROJECT_ID / name, np.zeros(8000), 8000)
+    part = {"name": name, "gain": 1, "pan": 0}
+    for options in ({"parts": []}, {"parts": [part, part]}, {"range": [1, 0]},
+                    {"parts": [dict(part, gain=2)]}, {"parts": [dict(part, pan=-1.5)]},
+                    {"parts": [dict(part, name="song.wav")]}, {"parts": [dict(part, name="../song.wav")]}):
+        payload = {"kind": "wav", "parts": [part], **options}
+        assert client.post(f"/api/project/{PROJECT_ID}/export", json=payload).status_code == 400
 
 
 def test_history_route_returns_sqlite_backed_payload(library_root, tmp_path, monkeypatch):

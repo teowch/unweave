@@ -1,6 +1,15 @@
 from persistence.module_state import derive_project_state
 
 
+def test_ogg_import_keeps_its_original_for_comparison():
+    state = derive_project_state([
+        {"relative_path": "song.OGG", "role": "original"},
+        {"relative_path": "base_vocals.vocal.flac", "role": "audio"},
+    ])
+    assert state["original_file"] == "song.OGG"
+    assert state["stems"] == ["base_vocals.vocal.flac"]
+
+
 def test_derive_project_state_maps_output_filenames_to_executed_modules():
     state = derive_project_state(
         [

@@ -1,660 +1,149 @@
-import { toggleModuleSelection } from '../../services/moduleSelection';
-import React, { useState, useEffect, useRef } from 'react';
-import { getModules, runModules } from '../../services/api';
-import { createSSEConnection } from '../../services/sse';
-import ProgressBar from '../common/ProgressBar';
-import './EditorView.css';
-import {
-    ChevronRightIcon,
-    ChevronDownIcon,
-    PlayIcon,
-    XIcon,
-    EyeIcon,
-    EyeOffIcon,
-    DownloadIcon,
-    CheckIcon,
-    PlusIcon,
-    MusicIcon,
-    SlidersIcon,
-    CpuIcon
-} from '../common/Icons';
-import { getInstrumentType, getIconForType } from '../utils/getStemIcon';
+import { useLayoutEffect, useRef, useState } from 'react'
+import { groupParts } from '../../services/parts'
+import { tone } from '../../services/studio'
+import { LockIcon } from '../common/Icons'
+import Icon from '../common/Icon'
+import SeparateMore from './SeparateMore'
+import './Parts.css'
 
-// Capitalize first letter
-const capitalize = (str) => str.charAt(0).toUpperCase() + str.slice(1);
+function Part({ group, ids, states, change, download, added, icons }) {
+  const { label, type, versions } = group
+  const [preferred, setPreferred] = useState(null)
+  const active = versions.find(({ id }) => ids.includes(id))
+  const current = active || versions.find(({ id }) => id === preferred) || versions[0]
+  const locked = !!active && states[current.id]?.locked
+  const fresh = versions.some(({ id }) => added.includes(id))
+  const title = locked ? 'Unlock ' + label + ' in the mixer to make changes' : current.id
+  return (
+    <div className="part-choice">
+      <label title={title}>
+        <input
+          type="checkbox"
+          aria-label={label + ' in mix'}
+          checked={!!active}
+          disabled={locked}
+          onChange={() => {
+            setPreferred(current.id)
+            if (active) change(current.id, null)
+            else change(null, current.id)
+          }}
+        />
+        {icons && <span style={{ color: tone(type) }}>
+          <Icon name={type === 'vocal' ? 'Vocals' : label} size={20} />
+        </span>}
+        <strong>{label}</strong>
+        {locked && <LockIcon size={14} />}
+        {fresh && <small>{versions.length > 1 ? 'New version' : 'New'}</small>}
+      </label>
+      {versions.length > 1 && (
+        <select
+          aria-label={label + ' version'}
+          value={current.id}
+          title={title}
+          disabled={locked}
+          onChange={(e) => {
+            setPreferred(e.target.value)
+            if (active) change(current.id, e.target.value)
+          }}
+        >
+          {versions.map(({ id, source }) => (
+            <option key={id} value={id}>{source}{added.includes(id) ? ' · New' : ''}</option>
+          ))}
+        </select>
+      )}
+      <button
+        className="icon"
+        aria-label={'Download ' + label}
+        title={'Download ' + current.id}
+        onClick={() => download(current.id)}
+      >
+        <Icon name="download" size={17} />
+      </button>
+    </div>
+  )
+}
 
-/**
- * StemItem - A single stem/audio item with action buttons
- */
-const StemItem = ({
-    stem,
-    displayName,
-    isInPlayer,
-    isHidden,
-    isOriginal = false,
-    onAddToPlayer,
-    onRemoveFromPlayer,
-    onHide,
-    onUnhide,
-    onDownload
-}) => {
-    // Use displayName if provided, otherwise derive from stem filename
-    const nameToShow = displayName || stem.replace(/\.(wav|mp3|flac)$/, '');
-
-    return (
-        <div className={`stem-browser-item ${isOriginal ? 'original-item' : ''} ${isInPlayer ? 'in-player' : ''} ${isHidden ? 'is-hidden' : ''}`}>
-            <span className="browser-stem-name">{nameToShow}</span>
-
-            <div className="stem-item-actions">
-                {isInPlayer ? (
-                    <>
-                        <span className="in-player-badge">In Player</span>
-                        <button
-                            className="stem-action-btn remove-btn"
-                            onClick={() => onRemoveFromPlayer(stem)}
-                            title="Remove from Player"
-                        >
-                            <XIcon size={14} />
-                        </button>
-                    </>
-                ) : (
-                    <button
-                        className="stem-action-btn add-btn"
-                        onClick={() => onAddToPlayer(stem)}
-                        title="Add to Player"
-                    >
-                        <PlusIcon size={14} />
-                    </button>
-                )}
-
-                {!isOriginal && (
-                    isHidden ? (
-                        <button
-                            className="stem-action-btn unhide-btn"
-                            onClick={() => onUnhide(stem)}
-                            title="Show Stem"
-                        >
-                            <EyeIcon size={14} />
-                        </button>
-                    ) : (
-                        <button
-                            className="stem-action-btn hide-btn"
-                            onClick={() => onHide(stem)}
-                            title="Hide Stem"
-                        >
-                            <EyeOffIcon size={14} />
-                        </button>
-                    )
-                )}
-
-                <button
-                    className="stem-action-btn download-btn"
-                    onClick={() => onDownload(stem)}
-                    title="Download"
-                >
-                    <DownloadIcon size={14} />
+export default function StemBrowser({ track, ids, states, change, onDownload, icons, job, suspended }) {
+  const dialog = useRef(null)
+  const [downloadError, setDownloadError] = useState(false)
+  // A hidden modal still blocks the rest of the window. Release it while
+  // comparing, keeping SeparateMore mounted with its current selections.
+  useLayoutEffect(() => {
+    if (suspended) return
+    const node = dialog.current
+    node.showModal()
+    return () => node.close()
+  }, [suspended])
+  const more = job.page === 'more'
+  const close = () => dialog.current.close()
+  async function download(id) {
+    setDownloadError(false)
+    if (!(await onDownload(id))) setDownloadError(true)
+  }
+  return (
+    <dialog
+      id="results-drawer"
+      className="parts-dialog"
+      ref={dialog}
+      aria-labelledby="parts-title"
+      onClose={(event) => { if (!suspended && !event.currentTarget.open) job.close() }}
+      onClick={(event) => { if (event.target === event.currentTarget) close() }}
+      onCancel={(event) => {
+        if (more) {
+          event.preventDefault()
+          job.setPage('mix')
+        }
+      }}
+    >
+      <div className="studio parts-panel">
+        {more ? (
+          <SeparateMore track={track} job={job} back={() => job.setPage('mix')} close={close} />
+        ) : (
+          <>
+            <header className="parts-heading">
+              <h2 id="parts-title" tabIndex={-1} autoFocus>Parts</h2>
+              {(track.available_modules.length > 0 || job.busy) && (
+                <button className="soft more-parts" onClick={() => job.setPage('more')}>
+                  <Icon name="separate" />
+                  {job.busy ? 'Separating' + (job.progress === null ? '…' : ' · ' + job.progress + '%') : 'Separate more'}
                 </button>
-            </div>
-        </div>
-    );
-};
-
-/**
- * CollapsibleGroup - Reusable component for collapsible sections
- */
-const CollapsibleGroup = ({
-    title,
-    count,
-    children,
-    icon,
-    className = "",
-    defaultExpanded = false,
-    headerExtra = null
-}) => {
-    const [isExpanded, setIsExpanded] = useState(defaultExpanded);
-
-    return (
-        <div className={`stem-type-group ${className}`}>
-            <button
-                className={`type-toggle ${isExpanded ? 'expanded' : ''}`}
-                onClick={() => setIsExpanded(!isExpanded)}
-            >
-                <span className="toggle-icon">
-                    {isExpanded ? <ChevronDownIcon size={10} /> : <ChevronRightIcon size={10} />}
-                </span>
-                {icon && <span className="type-icon-wrapper">{icon}</span>}
-                <span className="type-name">{title}</span>
-                {count !== undefined && <span className="type-count">{count}</span>}
-                {headerExtra}
-            </button>
-
-            <div className={`collapsible-content ${isExpanded ? 'expanded' : ''}`}>
-                <div className="collapsible-inner">
-                    <div className="browser-list type-stems-list">
-                        {children}
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-
-const StemBrowser = ({
-    allStems,           // All stems (not filtered by player status)
-    activeStemIds,      // Stems currently in player
-    trackId,
-    trackName,          // Track name from metadata (for original file display)
-    originalFile,
-    executedModules = [],
-    availableModules = [],
-    onAddToPlayer,
-    onRemoveFromPlayer,
-    onDownloadStem,
-    onProjectRefresh,
-    thumbnail
-}) => {
-    // Collapsible sections state
-    const [originalExpanded, setOriginalExpanded] = useState(true);
-    const [stemsExpanded, setStemsExpanded] = useState(true);
-    const [hiddenExpanded, setHiddenExpanded] = useState(false);
-    const [processExpanded, setProcessExpanded] = useState(false);
-
-    // Expanded instrument type categories (all expanded by default)
-    const [expandedTypes, setExpandedTypes] = useState({});
-
-    // Hidden stems state
-    const [hiddenStems, setHiddenStems] = useState([]);
-
-    // Modules state
-    const [modules, setModules] = useState([]);
-    const [selectedModules, setSelectedModules] = useState([]);
-    const [processing, setProcessing] = useState(false);
-    const [error, setError] = useState(null);
-
-    // SSE and progress state
-    const sseRef = useRef(null);
-    const [moduleProgress, setModuleProgress] = useState({}); // { moduleId: { percentage, status, dependencyName } }
-
-    const browserRef = useRef(null);
-
-    // Fetch available module metadata on mount.
-    useEffect(() => {
-        getModules()
-            .then(data => setModules(data.modules || []))
-            .catch(err => console.error('Failed to load modules:', err));
-    }, []);
-
-    useEffect(() => {
-        setSelectedModules(prev => prev.filter(moduleId => availableModules.includes(moduleId)));
-    }, [availableModules]);
-
-    // Auto-scroll when Process section expands
-    useEffect(() => {
-        if (processExpanded && browserRef.current) {
-            // Wait slightly for animation to start/finish to ensure correct scroll target
-            setTimeout(() => {
-                browserRef.current.scrollTo({
-                    top: browserRef.current.scrollHeight,
-                    behavior: 'smooth'
-                });
-            }, 300);
-        }
-    }, [processExpanded]);
-
-    // Helpers
-    const isInPlayer = (stem) => activeStemIds.includes(stem);
-    const isHidden = (stem) => hiddenStems.includes(stem);
-
-    // Actions
-    const hideStem = (stem) => {
-        setHiddenStems(prev => [...prev, stem]);
-    };
-
-    const unhideStem = (stem) => {
-        setHiddenStems(prev => prev.filter(s => s !== stem));
-    };
-
-    const toggleModule = (moduleId) => {
-        setSelectedModules(previous => toggleModuleSelection(previous, moduleId, modules, executedModules));
-    };
-
-    // Initialize module progress for selected modules
-    const initializeModuleProgress = (modulesArray) => {
-        const initial = {};
-        modulesArray.forEach(moduleId => {
-            initial[moduleId] = { percentage: 0, status: 'idle', dependencyName: '' };
-        });
-        setModuleProgress(initial);
-    };
-
-    // Connect to SSE stream for processing updates
-    const connectSSE = (jobId) => {
-        if (sseRef.current) {
-            sseRef.current.close();
-        }
-
-        sseRef.current = createSSEConnection(jobId, {
-            onModuleProgress: (data) => {
-                const { module, status, message } = data;
-                if (!module) return;
-
-                if (status === 'resolving_dependency') {
-                    setModuleProgress(prev => ({
-                        ...prev,
-                        [module]: {
-                            ...prev[module],
-                            status: 'resolving_dependency',
-                            dependencyName: message
-                        }
-                    }));
-                } else if (status === 'running') {
-                    const percentage = parseInt(message, 10) || 0;
-                    setModuleProgress(prev => ({
-                        ...prev,
-                        [module]: {
-                            percentage,
-                            status: percentage >= 100 ? 'complete' : 'running',
-                            dependencyName: ''
-                        }
-                    }));
-                }
-            },
-            onError: (data) => {
-                const { module, message } = data;
-                if (module) {
-                    setModuleProgress(prev => ({
-                        ...prev,
-                        [module]: { ...prev[module], status: 'error' }
-                    }));
-                }
-                setError(message || 'Processing error');
-            },
-            onDone: () => {
-                // Processing complete
-            }
-        });
-    };
-
-    const handleRunModules = async () => {
-        if (selectedModules.length === 0 || !trackId) return;
-
-        setProcessing(true);
-        setError(null);
-
-        // Initialize progress for selected modules
-        initializeModuleProgress(selectedModules);
-
-        try {
-            // Start API call - SSE is created by backend when processing starts
-            const apiPromise = runModules(trackId, selectedModules);
-
-            // Connect to SSE after delay to allow backend to create channel
-            setTimeout(() => connectSSE(trackId), 500);
-
-            const result = await apiPromise;
-            console.log('Modules processed:', result);
-
-            // Close SSE connection
-            if (sseRef.current) {
-                sseRef.current.close();
-                sseRef.current = null;
-            }
-
-            setModuleProgress({}); // Clear progress
-            if (onProjectRefresh) {
-                await onProjectRefresh();
-            }
-
-            setSelectedModules([]);
-        } catch (err) {
-            if (sseRef.current) {
-                sseRef.current.close();
-                sseRef.current = null;
-            }
-            console.error('Failed to run modules:', err);
-            setError(err.response?.data?.error || 'Failed to process modules');
-        } finally {
-            setProcessing(false);
-        }
-    };
-
-    // Separate stems into visible and hidden
-    const visibleStems = allStems.filter(s => !isHidden(s));
-    const hiddenStemsList = allStems.filter(s => isHidden(s));
-
-    // Group visible stems by instrument type
-    const stemsByType = visibleStems.reduce((acc, stem) => {
-        const type = getInstrumentType(stem);
-        if (!acc[type]) acc[type] = [];
-        acc[type].push(stem);
-        return acc;
-    }, {});
-
-    // Get sorted list of types (consistent ordering)
-    const typeOrder = ['drums', 'bass', 'guitar', 'vocal', 'piano', 'instrumental', 'other'];
-    const sortedTypes = Object.keys(stemsByType).sort((a, b) => {
-        const indexA = typeOrder.indexOf(a);
-        const indexB = typeOrder.indexOf(b);
-        return (indexA === -1 ? 999 : indexA) - (indexB === -1 ? 999 : indexB);
-    });
-
-    // Toggle type expansion
-    const toggleTypeExpanded = (type) => {
-        setExpandedTypes(prev => ({
-            ...prev,
-            [type]: prev[type] === undefined ? true : !prev[type]
-        }));
-    };
-
-    // Check if type is expanded (default to false)
-    const isTypeExpanded = (type) => !!expandedTypes[type];
-
-    // Separate modules into executed and available
-    const availableModuleItems = modules.filter(m => availableModules.includes(m.id));
-    const completedModules = modules.filter(m => executedModules.includes(m.id));
-
-    // Count stems in player
-    const stemsInPlayerCount = visibleStems.filter(s => isInPlayer(s)).length;
-
-    return (
-        <div className="stem-browser">
-            {/* Thumbnail Section - Fixed at top */}
-            {thumbnail && (
-                <div className="browser-thumbnail">
-                    <img src={thumbnail} alt="Track Art" />
-                </div>
+              )}
+              <button className="icon" aria-label="Close parts" onClick={close}>
+                <Icon name="close" size={20} />
+              </button>
+            </header>
+            <section className="parts-body" aria-label="Parts in mix">
+              {!track.stems.length && <p>No separated parts yet.</p>}
+              {groupParts(track.stems, ids).map((group) => (
+                <Part
+                  key={group.label}
+                  group={group}
+                  ids={ids}
+                  states={states}
+                  change={change}
+                  download={download}
+                  added={job.added}
+                  icons={icons}
+                />
+              ))}
+            </section>
+            {(downloadError || job.error) && (
+              <p className="parts-notice" role="alert">
+                {downloadError ? 'Could not download this file. Try again.' : job.error}
+              </p>
             )}
-
-            <div className="browser-content" ref={browserRef}>
-                {/* Original Song Section */}
-                {originalFile && (
-                    <div className="browser-section original-section">
-                        <button
-                            className={`section-toggle ${originalExpanded ? 'expanded' : ''}`}
-                            onClick={() => setOriginalExpanded(!originalExpanded)}
-                        >
-                            <span className="toggle-icon">
-                                {originalExpanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-                            </span>
-                            <span className="section-title"><MusicIcon size={14} style={{ marginRight: 6 }} /> Original Song</span>
-                        </button>
-
-                        <div className={`collapsible-content ${originalExpanded ? 'expanded' : ''}`}>
-                            <div className="collapsible-inner">
-                                <div className="browser-list">
-                                    <StemItem
-                                        stem={originalFile}
-                                        displayName={trackName}
-                                        isInPlayer={isInPlayer(originalFile)}
-                                        isHidden={false}
-                                        isOriginal={true}
-                                        onAddToPlayer={onAddToPlayer}
-                                        onRemoveFromPlayer={onRemoveFromPlayer}
-                                        onDownload={onDownloadStem}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* Stems Section */}
-                <div className="browser-section">
-                    <button
-                        className={`section-toggle ${stemsExpanded ? 'expanded' : ''}`}
-                        onClick={() => setStemsExpanded(!stemsExpanded)}
-                    >
-                        <span className="toggle-icon">
-                            {stemsExpanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-                        </span>
-                        <span className="section-title"><SlidersIcon size={14} style={{ marginRight: 6 }} /> Stems</span>
-                        <span className="section-count">{visibleStems.length}</span>
-                        {stemsInPlayerCount > 0 && (
-                            <span className="section-count in-player-count"><PlayIcon size={10} style={{ marginRight: 2 }} fill="currentColor" /> {stemsInPlayerCount}</span>
-                        )}
-                    </button>
-
-                    <div className={`collapsible-content ${stemsExpanded ? 'expanded' : ''}`}>
-                        <div className="collapsible-inner">
-                            {visibleStems.length === 0 ? (
-                                <div className="browser-list">
-                                    <div className="empty-msg">No stems available</div>
-                                </div>
-                            ) : (
-                                <div className="stem-type-groups">
-                                    {sortedTypes.map(type => {
-                                        const stemsOfType = stemsByType[type];
-                                        const typeExpanded = isTypeExpanded(type);
-                                        const stemsInPlayerOfType = stemsOfType.filter(s => isInPlayer(s)).length;
-
-                                        return (
-                                            <div key={type} className="stem-type-group">
-                                                <button
-                                                    className={`type-toggle ${typeExpanded ? 'expanded' : ''}`}
-                                                    onClick={() => toggleTypeExpanded(type)}
-                                                >
-                                                    <span className="toggle-icon">
-                                                        {typeExpanded ? <ChevronDownIcon size={10} /> : <ChevronRightIcon size={10} />}
-                                                    </span>
-                                                    <img
-                                                        src={getIconForType(type)}
-                                                        alt={type}
-                                                        className="type-icon"
-                                                    />
-                                                    <span className="type-name">{capitalize(type)}</span>
-                                                    <span className="type-count">{stemsOfType.length}</span>
-                                                    {stemsInPlayerOfType > 0 && (
-                                                        <span className="type-count in-player-count">
-                                                            <PlayIcon size={8} style={{ marginRight: 2 }} fill="currentColor" />
-                                                            {stemsInPlayerOfType}
-                                                        </span>
-                                                    )}
-                                                </button>
-
-                                                <div className={`collapsible-content ${typeExpanded ? 'expanded' : ''}`}>
-                                                    <div className="collapsible-inner">
-                                                        <div className="browser-list type-stems-list">
-                                                            {stemsOfType.map(stem => (
-                                                                <StemItem
-                                                                    key={stem}
-                                                                    stem={stem}
-                                                                    isInPlayer={isInPlayer(stem)}
-                                                                    isHidden={false}
-                                                                    onAddToPlayer={onAddToPlayer}
-                                                                    onRemoveFromPlayer={onRemoveFromPlayer}
-                                                                    onHide={hideStem}
-                                                                    onDownload={onDownloadStem}
-                                                                />
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Hidden Stems Section */}
-                {hiddenStemsList.length > 0 && (
-                    <div className="browser-section hidden-section">
-                        <button
-                            className={`section-toggle ${hiddenExpanded ? 'expanded' : ''}`}
-                            onClick={() => setHiddenExpanded(!hiddenExpanded)}
-                        >
-                            <span className="toggle-icon">
-                                {hiddenExpanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-                            </span>
-                            <span className="section-title"><EyeOffIcon size={14} style={{ marginRight: 6 }} /> Hidden</span>
-                            <span className="section-count">{hiddenStemsList.length}</span>
-                        </button>
-
-                        <div className={`collapsible-content ${hiddenExpanded ? 'expanded' : ''}`}>
-                            <div className="collapsible-inner">
-                                <div className="browser-list">
-                                    {hiddenStemsList.map(stem => (
-                                        <StemItem
-                                            key={stem}
-                                            stem={stem}
-                                            isInPlayer={isInPlayer(stem)}
-                                            isHidden={true}
-                                            onAddToPlayer={onAddToPlayer}
-                                            onRemoveFromPlayer={onRemoveFromPlayer}
-                                            onUnhide={unhideStem}
-                                            onDownload={onDownloadStem}
-                                        />
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* Process More Section */}
-                <div className="browser-section process-more-section">
-                    <button
-                        className={`section-toggle ${processExpanded ? 'expanded' : ''}`}
-                        onClick={() => setProcessExpanded(!processExpanded)}
-                    >
-                        <span className="toggle-icon">
-                            {processExpanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-                        </span>
-                        <span className="section-title"><CpuIcon size={14} style={{ marginRight: 6 }} /> Process More</span>
-                        {completedModules.length > 0 && (
-                            <span className="section-count completed"><CheckIcon size={10} style={{ marginRight: 2 }} /> {completedModules.length}</span>
-                        )}
-                    </button>
-
-                    <div className={`collapsible-content ${processExpanded ? 'expanded' : ''}`}>
-                        <div className="collapsible-inner">
-                            <div className="module-selector">
-                                {/* Completed Modules - display only */}
-                                {completedModules.length > 0 && (
-                                    <div className="module-group">
-                                        <p className="module-group-label"><CheckIcon size={12} color="currentColor" style={{ marginRight: 4 }} /> Completed</p>
-                                        <div className="module-list completed-list">
-                                            {completedModules.map(m => (
-                                                <div key={m.id} className="module-option completed">
-                                                    <span className="module-check"><CheckIcon size={14} color="#4caf50" /></span>
-                                                    <span className="module-info">
-                                                        <span className="module-desc">{m.description}</span>
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Available Modules Grouped by Category */}
-                                {availableModuleItems.length > 0 && (
-                                    <>
-                                        {/* Group modules by category */}
-                                        {(() => {
-                                            const groupedModules = availableModuleItems.reduce((acc, m) => {
-                                                const cat = m.category || 'Other';
-                                                if (!acc[cat]) acc[cat] = [];
-                                                acc[cat].push(m);
-                                                return acc;
-                                            }, {});
-
-                                            // Sort categories - put Vocal Processing and Instrument Separation first
-                                            const categoryOrder = ['Vocal Processing', 'Instrument Separation', 'Other'];
-                                            const sortedCategories = Object.keys(groupedModules).sort((a, b) => {
-                                                const idxA = categoryOrder.indexOf(a);
-                                                const idxB = categoryOrder.indexOf(b);
-                                                // If both known, sort by index
-                                                if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-                                                // If a known, it comes first
-                                                if (idxA !== -1) return -1;
-                                                if (idxB !== -1) return 1;
-                                                // Otherwise alphabetical
-                                                return a.localeCompare(b);
-                                            });
-
-                                            return sortedCategories.map(category => (
-                                                <CollapsibleGroup
-                                                    key={category}
-                                                    title={category}
-                                                    count={groupedModules[category].length}
-                                                    defaultExpanded={true}
-                                                    icon={<CpuIcon size={12} />} // Generic icon for now, or could map specific icons
-                                                >
-                                                    {groupedModules[category].map(m => {
-                                                        const depName = m.dependsOn ? (modules.find(mod => mod.id === m.dependsOn)?.description || m.dependsOn) : '';
-
-                                                        return (
-                                                            <label
-                                                                key={m.id}
-                                                                className={`module-option ${selectedModules.includes(m.id) ? 'selected' : ''}`}
-                                                            >
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={selectedModules.includes(m.id)}
-                                                                    onChange={() => toggleModule(m.id)}
-                                                                    disabled={processing}
-                                                                />
-                                                                <span className="module-info">
-                                                                    <span className="module-desc">{m.description}</span>
-                                                                    {m.dependsOn && (
-                                                                        <span className="module-dep">
-                                                                            requires: {depName}
-                                                                        </span>
-                                                                    )}
-                                                                </span>
-                                                            </label>
-                                                        );
-                                                    })}
-                                                </CollapsibleGroup>
-                                            ));
-                                        })()}
-                                    </>
-                                )}
-
-                                {/* Module Progress Bars - shown during processing */}
-                                {processing && Object.keys(moduleProgress).length > 0 && (
-                                    <div className="module-progress-section">
-                                        {Object.entries(moduleProgress).map(([moduleId, progress]) => {
-                                            const moduleInfo = modules.find(m => m.id === moduleId);
-                                            const label = moduleInfo?.description || moduleId;
-                                            return (
-                                                <ProgressBar
-                                                    key={moduleId}
-                                                    label={label}
-                                                    percentage={progress.percentage}
-                                                    status={progress.status}
-                                                    dependencyName={progress.dependencyName}
-                                                />
-                                            );
-                                        })}
-                                    </div>
-                                )}
-
-                                <button
-                                    className="btn btn-primary run-modules-btn"
-                                    onClick={handleRunModules}
-                                    disabled={processing || selectedModules.length === 0}
-                                >
-                                    {processing ? '⏳ Processing...' : `▶ Run Selected (${selectedModules.length})`}
-                                </button>
-                            </div>
-
-
-                            {/* All modules executed */}
-                                {availableModuleItems.length === 0 && completedModules.length > 0 && (
-                                    <p className="all-done-msg">All modules have been executed!</p>
-                                )}
-
-                            {error && <div className="module-error">{error}</div>}
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-    );
-};
-export default StemBrowser;
+            <footer className="parts-footer">
+              {track.original && (
+                <button className="download-original" title={track.original} onClick={() => download(track.original)}>
+                  <Icon name="download" /> Download original
+                </button>
+              )}
+              <span className="push" role="status">{ids.length} in mix</span>
+              <button className="solid" onClick={close}>Done</button>
+            </footer>
+          </>
+        )}
+      </div>
+    </dialog>
+  )
+}

@@ -1,353 +1,153 @@
-.models-view {
-    padding: 2rem;
-    max-width: 1400px;
-    margin: 0 auto;
-    color: var(--text-main);
+.model-catalog, .model-details {
+  margin-inline: var(--edge);
+  --space: clamp(14px, 2.4cqw, 32px);
+  --track-height: clamp(35px, 5.4dvh, 52px);
+  --track-gap: 6px;
 }
-
-.models-header {
-    margin-bottom: 3rem;
-    text-align: center;
+.model-catalog p, .model-details p {font-size: 13px; color: var(--sub); line-height: 1.5}
+.preset-comparison {
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  gap: 6px var(--space);
 }
-
-.models-header h1 {
-    font-size: 2.5rem;
-    font-weight: 800;
-    background: linear-gradient(to right, var(--primary), var(--accent));
-    background-clip: text;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    margin: 0 0 1rem 0;
-    letter-spacing: -0.02em;
+.preset-comparison article {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
 }
-
-.models-subtitle {
-    color: var(--text-sub);
-    font-size: 1.1rem;
-    max-width: 600px;
-    margin: 0 auto;
-    line-height: 1.6;
+.model-catalog header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
-
-.models-content {
-    display: flex;
-    flex-direction: column;
-    gap: 3rem;
+.model-catalog h3 {font-size: 17px; font-weight: 600; letter-spacing: -.3px}
+.model-catalog h4 {font-size: 14px; font-weight: 550}
+.preset-comparison p {text-wrap: balance}
+.preset-comparison header {margin-top: 14px}
+.model-catalog .choice-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ac);
+  font-size: 12px;
+  font-weight: 550;
 }
-
-.models-category {
-    background: rgba(255, 255, 255, 0.02);
-    border-radius: 24px;
-    padding: 2rem;
-    border: 1px solid var(--border);
+.model-catalog .choice-state.done {color: var(--sub)}
+.model-catalog p .choice-state {margin-left: 10px}
+.model-catalog ul {list-style: none}
+.track-diagram {
+  display: grid;
+  grid-auto-rows: var(--track-height);
+  gap: var(--track-gap);
+  margin-top: 4px;
 }
-
-.category-title {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--text-main);
-    margin: 0 0 2rem 0;
-    padding-bottom: 1rem;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+.track-diagram li {
+  grid-row: span var(--span);
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(max-content, 90px) minmax(0, 1fr);
+  gap: 12px;
+  padding-inline: 14px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tone) 9%, var(--base));
 }
-
-.category-title::before {
-    content: '';
-    display: block;
-    width: 6px;
-    height: 24px;
-    background: var(--primary);
-    border-radius: 4px;
+.track-diagram span, .extra-comparison li span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 500;
 }
-
-.models-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-    gap: 1.5rem;
+.track-diagram span svg {color: var(--tone)}
+.studio .track-diagram .wave-shape {
+  height: calc(var(--track-height) * .63);
+  opacity: .82;
+  --pos: 0%;
 }
-
-.model-card {
-    background: var(--bg-panel);
-    border-radius: 16px;
-    padding: 1.5rem;
-    border: 1px solid var(--border);
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-    position: relative;
-    /* overflow: hidden; Removed to allow dropdown to spill out */
+.track-diagram .combined {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
 }
-
-.model-card:hover {
-    transform: translateY(-4px);
-    border-color: var(--primary);
-    box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.5);
+.studio .track-diagram .combined .wave-shape {
+  height: min(76px, calc(var(--track-height) * var(--span) * .33));
+  width: 92%;
 }
-
-.model-technical-wrapper {
-    position: relative;
-    /* Pull wrapper to card edges (card padding is 1.5rem) */
-    margin: 1.5rem -1.5rem -1.5rem -1.5rem;
-    padding: 0;
-    border-top: none;
-    z-index: 10;
+.extra-comparison {margin-top: clamp(24px, 5dvh, 48px)}
+.extra-comparison > header {justify-content: space-between; margin-bottom: 12px}
+.extra-comparison > header strong {font-weight: 550; color: var(--ink)}
+.extra-comparison article {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 10px var(--space);
+  align-items: center;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+  min-height: 66px;
 }
-
-.technical-toggle {
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--text-sub);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 1rem 1.5rem;
-    background: rgba(255, 255, 255, 0.02);
-    border-top: 1px solid var(--border);
-    /* Match card corners */
-    border-radius: 0 0 16px 16px;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    user-select: none;
-
-    /* Reset outdated styles */
-    border-left: none;
-    border-right: none;
-    border-bottom: none;
-    margin: 0;
+.extra-comparison article p {margin-top: 3px; font-size: 12px}
+.extra-comparison ul {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px}
+.extra-comparison li span {font-weight: 400; overflow-wrap: anywhere}
+.extra-comparison li svg {color: var(--tone)}
+.model-details table {
+  margin-top: 16px;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
+.model-details thead th:first-child {width: 54%; text-align: left}
+.model-details thead th:nth-child(2) {width: 21%; text-align: left}
+.model-details thead, .model-details code, .model-details [colspan] {color: var(--sub)}
+.model-details abbr {text-underline-offset: 3px; cursor: help}
+.model-details :is(th,td) {padding: 6px 0; overflow-wrap: anywhere}
+.model-details th {font-weight: 500}
+.model-details tbody {border-top: 1px solid var(--line)}
+.model-details tbody th, .model-details [colspan] {text-align: left; font-weight: 400}
+.model-details [scope=rowgroup] {padding: 14px 24px 14px 0}
+.model-details [scope=rowgroup] div {font-size: 14px; font-weight: 550}
+.model-details [scope=row]::first-letter {text-transform: uppercase}
+.model-details tr:first-child > :is([scope=row], td) {padding-top: 12px}
+.model-details tr:last-child > :is([scope=row], td) {padding-bottom: 12px}
+.model-details code {display: block; font-size: 12px; user-select: all; margin-top: 5px}
+.model-details tbody p {margin-top: 5px; font-size: 12px}
 
-.technical-toggle:hover {
-    color: var(--text-main);
-    background: rgba(255, 255, 255, 0.05);
+@media (max-height: 710px) {
+  .model-catalog {--track-height: 29px; --track-gap: 4px}
+  .preset-comparison {row-gap: 4px}
+  .preset-comparison header {margin-top: 6px}
+  .track-diagram {margin-top: 2px}
+  .extra-comparison {margin-top: 16px}
+  .extra-comparison > header {margin-bottom: 8px}
+  .extra-comparison article {min-height: 46px; padding-block: 7px}
 }
-
-.toggle-icon {
-    font-size: 0.6rem;
-    transition: transform 0.2s;
+@container (max-width: 980px) {
+  .model-catalog header {column-gap: 8px}
+  .model-catalog h3 {font-size: 15px}
+  .track-diagram li {padding-inline: 9px; gap: 6px; grid-template-columns: minmax(max-content, 80px) minmax(0, 1fr)}
+  .track-diagram span, .extra-comparison li span {gap: 6px}
+  .model-catalog h4 {font-size: 13px}
 }
-
-.toggle-icon.rotated {
-    transform: rotate(180deg);
+@container (max-width: 760px) {
+  .model-catalog header {align-content: start}
+  .extra-comparison article {grid-template-columns: 1fr}
+  .extra-comparison > header {display: grid}
+  .track-diagram span {font-size: 12px}
+  .track-diagram li {grid-template-columns: auto minmax(0, 1fr)}
+  .model-details thead th:first-child {width: 48%}
+  .model-details :is(th, td) {font-size: 12px}
 }
-
-.technical-content-overlay {
-    position: absolute;
-    top: 100%;
-    /* Align with outer edges of the card border */
-    left: -1px;
-    right: -1px;
-
-    background: var(--bg-panel);
-    border: 1px solid var(--primary);
-    border-top: none;
-    border-radius: 0 0 16px 16px;
-    padding: 1.5rem;
-    z-index: 100;
-    box-shadow: 0 15px 30px rgba(0, 0, 0, 0.5);
-    animation: slideDown 0.2s ease-out;
-}
-
-/* Connect toggle to overlay when expanded */
-.model-card.expanded .technical-toggle {
-    border-radius: 0;
-    background: var(--bg-panel);
-    color: var(--primary);
-    /* Keep separator line, or make it primary? Keeps clean look if border-color matches card border */
-    border-top-color: var(--border);
-}
-
-/* Initial state when expanded to make card look connected */
-.model-card.expanded {
-    border-color: var(--primary);
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
-    border-bottom: 1px solid transparent;
-    /* Hide bottom border so overlay flows */
-    z-index: 100;
-    /* Bring card to front */
-}
-
-.model-header-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 1rem;
-}
-
-
-.model-name {
-    font-size: 1.1rem;
-    font-weight: 700;
-    color: var(--text-main);
-    margin: 0;
-    text-transform: capitalize;
-    line-height: 1.3;
-}
-
-.model-badge {
-    font-size: 0.7rem;
-    padding: 0.25rem 0.6rem;
-    border-radius: 100px;
-    white-space: nowrap;
-    font-weight: 600;
-}
-
-.model-badge.dependency {
-    background: rgba(255, 171, 64, 0.15);
-    /* needle color opacity */
-    color: var(--needle);
-    border: 1px solid rgba(255, 171, 64, 0.3);
-}
-
-.model-welcome-text {
-    color: var(--text-sub);
-    font-size: 0.95rem;
-    line-height: 1.6;
-    margin: 0;
-}
-
-.model-details {
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-    margin-top: auto;
-}
-
-.model-section {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-}
-
-.detail-label {
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-
-.output-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-}
-
-.output-tag {
-    font-size: 0.8rem;
-    color: var(--text-main);
-    background: rgba(255, 255, 255, 0.05);
-    padding: 0.35rem 0.75rem;
-    border-radius: 6px;
-    border: 1px solid var(--border-light);
-}
-
-/* Scores Grid */
-.scores-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 0.75rem;
-}
-
-.score-group {
-    background: rgba(0, 0, 0, 0.2);
-    padding: 0.75rem;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-}
-
-.score-stem-name {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text-dim);
-    margin-bottom: 0.5rem;
-    text-transform: capitalize;
-}
-
-.score-values {
-    display: flex;
-    gap: 1rem;
-}
-
-.score-item {
-    display: flex;
-    flex-direction: column;
-}
-
-.score-label {
-    font-size: 0.65rem;
-    font-weight: 700;
-    color: var(--primary);
-}
-
-.score-value {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--text-main);
-}
-
-
-
-@keyframes slideDown {
-    from {
-        opacity: 0;
-        transform: translateY(-10px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.model-description {
-    color: var(--text-dim);
-    font-size: 0.85rem;
-    line-height: 1.5;
-    margin: 0 0 1rem 0;
-}
-
-.model-file-info {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-}
-
-.model-filename {
-    font-size: 0.75rem;
-    color: var(--accent);
-    background: rgba(0, 242, 255, 0.05);
-    padding: 0.5rem;
-    border-radius: 4px;
-    border: 1px dashed rgba(0, 242, 255, 0.2);
-    word-break: break-all;
-    font-family: monospace;
-}
-
-/* Loading & Error */
-.models-loading,
-.models-error {
-    text-align: center;
-    padding: 4rem;
-    font-size: 1.2rem;
-    color: var(--text-sub);
-}
-
-.models-error {
-    color: var(--danger);
-}
-
-@media (max-width: 768px) {
-    .models-view {
-        padding: 1rem;
-    }
-
-    .models-grid {
-        grid-template-columns: 1fr;
-    }
+@container (max-width: 560px) {
+  .model-catalog, .model-details {margin-inline: 16px}
+  .catalog-switch {width: 100%}
+  .catalog-switch button {flex: 1}
+  .preset-comparison {grid-template-columns: 1fr; row-gap: 4px}
+  .preset-comparison article + article {margin-top: 16px}
+  .track-diagram .combined {grid-row: span 1; grid-template-columns: auto minmax(0, 1fr); gap: 12px}
+  .studio .track-diagram .combined .wave-shape {height: 22px; width: 100%}
+  .model-details [scope=rowgroup] {padding-right: 10px}
 }

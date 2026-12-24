@@ -14,11 +14,11 @@ from utils.waveform import precompute_waveform, precompute_waveforms_for_outputs
 
 from AudioProcessor import AudioProcessor
 from modules import MODULE_REGISTRY, get_dependency_chain, get_module
+from services.import_control import ImportCancelled, checkpoint
+from persistence.module_state import AUDIO_EXTENSIONS
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
-
-AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac"}
 
 
 class AudioService:
@@ -28,7 +28,7 @@ class AudioService:
         self.processor = AudioProcessor()
         self._recovery_lock = threading.Lock()
 
-    def process_url(self, project_id, url, modules_to_run, sse_message_handler):
+    def process_url(self, project_id, url, modules_to_run, sse_message_handler, display_name=None):
         """Own the URL job from its durable plan through download and separation."""
         self.project_service.create_project_folder(project_id)
         job_id = self._build_job_id(project_id)
@@ -64,17 +64,22 @@ class AudioService:
                 project_id, url, job_id, sse_message_handler,
             )
 
+            checkpoint(project_id)
             result = self.process_separation(
                 project_id,
                 filename,
                 modules_to_run,
                 sse_message_handler,
                 thumbnail=thumbnail_url,
-                display_name=video_title,
+                display_name=display_name or video_title,
                 source_type="url",
                 job_id=job_id,
             )
             return result
+        except ImportCancelled:
+            if self.project_service.owns_processing_job(job_id, owner):
+                self.project_service.update_processing_job_state(job_id, 'failed', finished_at=self._timestamp())
+            raise
         except Exception:
             self._finish_failed_job(job_id, sse_message_handler, owner=owner)
             raise
@@ -211,6 +216,7 @@ class AudioService:
             )
             try:
                 for batch_order, module_name in batch_steps:
+                    checkpoint(project_id)
                     config = get_module(module_name)
                     input_path = self._resolve_input_path(project_id, filename, module_name)
 
@@ -247,6 +253,7 @@ class AudioService:
                             getattr(sse_message_handler, "interceptor_callback", None),
                         ),
                     )
+                    checkpoint(project_id)
                     precompute_waveforms_for_outputs(outputs, output_folder)
                     self._refresh_project_snapshot(project_id, filename, display_name=display_name, thumbnail=thumbnail)
                     executed_modules = set(self.project_service.get_sqlite_project_status(project_id)["executed_modules"])
@@ -266,6 +273,7 @@ class AudioService:
                         "running",
                     )
 
+                checkpoint(project_id, finishing=True)
                 self.project_service.update_processing_job_state(
                     job_id,
                     "completed",
@@ -277,6 +285,9 @@ class AudioService:
                     project_id,
                     "completed",
                 )
+            except ImportCancelled:
+                self.project_service.update_processing_job_state(job_id, 'failed', finished_at=self._timestamp())
+                raise
             except Exception as exc:
                 with self.project_service.processing_job_transition():
                     if self.project_service.owns_processing_job(job_id, owner):

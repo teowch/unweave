@@ -1,0 +1,31 @@
+.settings-page {padding-bottom: 32px}
+.settings-page .settings-warning {color: var(--danger)}
+.settings-page details {scroll-margin-block: 92px 12px}
+.studio .settings-message {color: var(--sub); font-size: 13px}
+.studio .settings-message {
+  margin: 32px var(--edge);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.settings-page summary {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+}
+.settings-page summary::-webkit-details-marker {display: none}
+.settings-page summary:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+.settings-page summary > svg:last-child {color: var(--sub)}
+.settings-page details[open] > summary > svg:last-child {transform: rotate(180deg)}
+.settings-page summary:hover > svg:last-child,
+.settings-page details[open] > summary > svg:last-child {color: var(--ac)}
+@container (max-width: 620px) {
+  .settings-page .page-title {flex-wrap: wrap}
+}
