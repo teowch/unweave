@@ -37,9 +37,6 @@ jobs:
     name: Backend unit tests (CPU)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      LIBRARY_PATH: ${{ runner.temp }}/unweave-library
-      UPLOAD_PATH: ${{ runner.temp }}/unweave-uploads
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -62,4 +59,7 @@ jobs:
       # These tests replace inference and URL downloads; no model weights or
       # YouTube access are needed. Real Electron/inference E2E runs stay local.
       - name: Run backend tests
+        env:
+          LIBRARY_PATH: ${{ runner.temp }}/unweave-library
+          UPLOAD_PATH: ${{ runner.temp }}/unweave-uploads
         run: python -m pytest backend/tests -q
