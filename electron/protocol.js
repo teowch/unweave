@@ -21,6 +21,12 @@ function audioResponse(request, file, type) {
     const { size } = fs.statSync(file);
     const range = request.headers.get('range');
     const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes' };
+    const origin = request.headers.get('origin');
+    if (origin) {
+        const trusted = config.isDev ? [config.FRONTEND_DEV_URL] : ['null', 'file://'];
+        if (!trusted.includes(origin)) return new Response(null, { status: 403 });
+        headers['Access-Control-Allow-Origin'] = origin;
+    }
     let start = 0;
     let end = size - 1;
     if (range) {
@@ -133,7 +139,7 @@ function registerScheme() {
                 standard: true,
                 secure: true,
                 supportFetchAPI: true, // Crucial for WaveSurfer/fetch()
-                bypassCSP: true,
+                corsEnabled: true,
                 stream: true,
             },
         },

@@ -1,227 +1,125 @@
-const { spawn } = require('child_process');
-const path = require('path');
-const fs = require('fs');
-const config = require('./config');
-const { detectGPU, getInstallCommands } = require('./gpu-detect');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const { createInterface } = require('node:readline');
+const { paths, isDev } = require('./config');
+const { detectGpu } = require('./gpu-detect');
+const sidecar = require('./sidecar');
 
-/**
- * First-Run Setup Module
- *
- * On first launch, this module:
- *   1. Verifies core dependencies are installed
- *   2. Detects GPU hardware
- *   3. Installs the appropriate GPU-accelerated PyTorch/ONNX Runtime variant
- *   4. Marks setup as complete so it doesn't run again
- *
- * Triggered by the SetupView page (not blocking — user sees live progress).
- * Progress is emitted to the renderer via IPC.
- */
+const native = !isDev && process.platform !== 'win32';
+const lock = fs.readFileSync(path.join(paths.backendCwd, native ? 'native.json' : 'engine-win32-x64.json'));
+const packages = JSON.parse(lock);
+const version = createHash('sha256').update(lock).digest('hex').slice(0, 16);
+const folder = path.join(paths.engines, version);
+const marker = path.join(folder, 'active.json');
+let current;
+let error;
+let installer;
+let running;
+let startup;
+let onCrash;
 
-const SETUP_MARKER = '.gpu-setup-complete';
-
-/**
- * Check if first-run setup has already been completed.
- * @returns {boolean}
- */
-function isSetupComplete() {
-    const markerPath = process.env.UNWEAVE_SETUP_MARKER || path.join(config.paths.backendCwd, SETUP_MARKER);
-    return fs.existsSync(markerPath);
+function choice(device, name) {
+    if (native) return { device, name, bytes: 0 };
+    const pending = ['common', device].filter(key => !fs.existsSync(path.join(folder, key)));
+    const files = pending.flatMap(key => packages[key]);
+    const bytes = files.reduce((total, file) => total + file.size, 0);
+    const space = files.reduce((total, file) => total + file.unpacked, bytes + 512000000);
+    return { device, name, bytes, space };
 }
 
-/**
- * Mark setup as complete by writing a marker file with the GPU config.
- * @param {Object} gpuInfo - Result from detectGPU()
- */
-function markSetupComplete(gpuInfo) {
-    const markerPath = process.env.UNWEAVE_SETUP_MARKER || path.join(config.paths.backendCwd, SETUP_MARKER);
-    const data = {
-        completedAt: new Date().toISOString(),
-        gpuInfo,
-    };
-    fs.writeFileSync(markerPath, JSON.stringify(data, null, 2));
+function crashed() {
+    current = null;
+    error = 'The audio engine stopped unexpectedly. Restart it here or choose another device.';
+    onCrash();
 }
 
-/**
- * Get the saved GPU setup info from the marker file.
- * @returns {Object|null} Saved GPU info, or null if not set up
- */
-function getSavedSetup() {
-    const markerPath = process.env.UNWEAVE_SETUP_MARKER || path.join(config.paths.backendCwd, SETUP_MARKER);
-    if (!fs.existsSync(markerPath)) return null;
-    try {
-        return JSON.parse(fs.readFileSync(markerPath, 'utf-8'));
-    } catch {
-        return null;
-    }
+async function initialize(reload) {
+    onCrash = reload;
+    if (isDev) return;
+    await sidecar.reservePort();
+    if (!fs.existsSync(marker)) return;
+    // Let the window paint while native modules load. Never unlock on a stale marker.
+    startup = (async () => {
+        try {
+            const saved = JSON.parse(fs.readFileSync(marker, 'utf8'));
+            if (!['cpu', native ? packages.provider : 'cuda'].includes(saved.device)) throw new Error('Invalid engine configuration.');
+            await sidecar.startBackend(saved.device, saved.uuid, crashed);
+            current = saved;
+        } catch (err) { error = err.message; }
+    })();
 }
 
-/**
- * Run a pip command in the embedded Python environment.
- *
- * @param {string} cmd - The pip command (e.g. "pip install onnxruntime-gpu")
- * @param {function} onProgress - Callback: (line: string) => void
- * @returns {Promise<{success: boolean, error?: string}>}
- */
-function runPipCommand(cmd, onProgress) {
-    return new Promise((resolve) => {
-        const pythonExe = config.paths.pythonExe;
-        // Convert "pip install X" → [pythonExe, "-m", "pip", "install", "X", ...]
-        const parts = cmd.replace(/^pip\s+/, '').split(/\s+/);
-        const args = ['-m', 'pip', ...parts, '--no-input'];
+async function hardware() {
+    if (!native) return detectGpu();
+    const name = { mps: 'Apple Silicon', rocm: 'AMD Radeon', cuda: 'NVIDIA' }[packages.provider];
+    return name ? { card: { name } } : {};
+}
 
-        onProgress(`Running: ${pythonExe} -m ${parts.join(' ')}`);
+async function getPlan() {
+    if (isDev) return { development: true };
+    await startup;
+    const { card, note } = await hardware();
+    const options = [];
+    if (card) options.push(choice(native ? packages.provider : 'cuda', card.name));
+    options.push(choice('cpu', 'CPU'));
+    return { options, note, current: current?.device, error, running: Boolean(running) };
+}
 
-        const proc = spawn(pythonExe, args, {
-            cwd: config.paths.backendCwd,
-            env: { ...process.env, PYTHONUNBUFFERED: '1' },
-            stdio: ['ignore', 'pipe', 'pipe'],
+function install(device, send) {
+    return new Promise((resolve, reject) => {
+        installer = sidecar.python('install', device);
+        let reason = '';
+        createInterface({ input: installer.stdout }).on('line', line => {
+            try { send(JSON.parse(line)); } catch { /* ignore non-progress output */ }
         });
-
-        proc.stdout.on('data', (data) => {
-            data.toString().trim().split('\n').forEach(line => {
-                onProgress(line);
-            });
-        });
-
-        proc.stderr.on('data', (data) => {
-            data.toString().trim().split('\n').forEach(line => {
-                onProgress(line);
-            });
-        });
-
-        proc.on('error', (err) => {
-            resolve({ success: false, error: err.message });
-        });
-
-        proc.on('close', (code) => {
-            if (code === 0) {
-                resolve({ success: true });
-            } else {
-                resolve({ success: false, error: `pip exited with code ${code}` });
-            }
+        installer.stderr.on('data', data => { reason = (reason + data).slice(-1000); });
+        installer.once('error', reject);
+        installer.once('close', code => {
+            installer = null;
+            if (code === 0) resolve();
+            else reject(new Error(reason.trim() || 'Setup was interrupted. Retry to resume.'));
         });
     });
 }
 
-/**
- * Uninstall all GPU-variant packages before installing new ones.
- * This ensures no leftover CUDA/ROCm/DirectML libs from a previous setup.
- *
- * @param {function} onProgress - Callback: (line: string) => void
- */
-async function cleanPreviousGpuPackages(onProgress) {
-    // All GPU-specific packages that might have been installed previously
-    // Also includes base onnxruntime — it conflicts with onnxruntime-gpu
-    const gpuPackages = [
-        'torch', 'torchvision', 'torchaudio',          // PyTorch (any variant)
-        'onnxruntime',                                   // CPU-only ONNX (conflicts with GPU)
-        'onnxruntime-gpu',                               // NVIDIA ONNX
-        'onnxruntime-directml',                          // AMD Windows ONNX
-        'onnxruntime-silicon',                           // Apple ONNX
-        'onnxruntime-rocm',                              // AMD Linux ONNX
-    ];
-
-    onProgress('Removing previous GPU packages...');
-    const result = await runPipCommand(
-        `pip uninstall -y ${gpuPackages.join(' ')}`,
-        onProgress
-    );
-
-    // Uninstall can "fail" if packages aren't installed — that's fine
-    if (result.success) {
-        onProgress('Previous GPU packages removed.');
-    } else {
-        onProgress('Some packages were not installed (this is fine).');
-    }
-}
-
-/**
- * Run the first-launch GPU setup.
- *
- * @param {function} onProgress - Callback for progress updates:
- *   (update: { step: string, detail: string, progress: number }) => void
- *   progress is 0-100
- * @returns {Promise<Object>} Final GPU info
- */
-async function runFirstTimeSetup(onProgress) {
-    const emit = (step, detail, progress, extra = {}) => {
-        onProgress({ step, detail, progress, ...extra });
-    };
-
-    emit('Checking environment', 'Verifying core dependencies...', 5);
-
-    // Step 1: Verify Python is available
+async function activate(device, send) {
+    await startup;
+    const { card } = await hardware();
+    if (device !== 'cpu' && !(device === (native ? packages.provider : 'cuda') && card)) throw new Error('This device is unavailable.');
+    const selected = { device, uuid: device === 'cuda' ? card.uuid : undefined };
+    if (native) fs.mkdirSync(folder, { recursive: true });
+    else await install(device, send);
+    const previous = current;
+    current = null;
+    send({ step: 'Starting audio engine', detail: 'Checking ' + device.toUpperCase(), progress: 94 });
     try {
-        const { execSync } = require('child_process');
-        execSync(`"${config.paths.pythonExe}" --version`, { timeout: 5000 });
-        emit('Checking environment', 'Python ✅', 10);
-    } catch {
-        emit('Error', 'Python not found — installation may be corrupted', 0);
-        throw new Error('Embedded Python not found');
-    }
-
-    // Step 2: Detect GPU
-    emit('Detecting GPU', 'Scanning for GPU hardware...', 15);
-    const gpuInfo = await detectGPU();
-    emit('Detecting GPU', gpuInfo.note || `Detected: ${gpuInfo.vendor}`, 30, { gpuInfo });
-
-    // Step 3: Determine what to install
-    const commands = getInstallCommands(gpuInfo);
-    emit('Planning install', commands.description, 35, { gpuInfo });
-
-    // Step 3.5: Clean previous GPU packages (prevents leftover CUDA/ROCm libs)
-    if (commands.torchCmd || commands.onnxCmd) {
-        emit('Cleaning up', 'Removing previous GPU packages...', 37);
-        await cleanPreviousGpuPackages((line) => {
-            emit('Cleaning up', line, 38);
-        });
-        emit('Cleaning up', 'Previous packages removed ✅', 40);
-    }
-
-    // Step 4: Install GPU packages (if needed)
-    if (commands.torchCmd) {
-        emit('Installing PyTorch', `Installing GPU-accelerated PyTorch (${gpuInfo.cudaVariant || gpuInfo.runtime})...`, 42);
-        const torchResult = await runPipCommand(commands.torchCmd, (line) => {
-            emit('Installing PyTorch', line, 55);
-        });
-        if (!torchResult.success) {
-            emit('Warning', `PyTorch GPU install failed: ${torchResult.error}. Falling back to CPU.`, 60);
-            console.warn('[Setup] PyTorch GPU install failed:', torchResult.error);
-        } else {
-            emit('Installing PyTorch', 'PyTorch GPU installed ✅', 65);
+        await sidecar.startBackend(device, selected.uuid, crashed);
+        fs.writeFileSync(marker + '.tmp', JSON.stringify(selected));
+        fs.renameSync(marker + '.tmp', marker);
+        current = selected;
+        error = null;
+    } catch (err) {
+        if (previous) {
+            await sidecar.startBackend(previous.device, previous.uuid, crashed);
+            current = previous;
         }
-    } else {
-        emit('Installing PyTorch', 'Using pre-installed PyTorch (no GPU variant needed)', 65);
+        throw err;
     }
-
-    if (commands.onnxCmd) {
-        emit('Installing ONNX Runtime', 'Installing GPU-accelerated ONNX Runtime...', 70);
-        const onnxResult = await runPipCommand(commands.onnxCmd, (line) => {
-            emit('Installing ONNX Runtime', line, 80);
-        });
-        if (!onnxResult.success) {
-            emit('Warning', `ONNX GPU install failed: ${onnxResult.error}. Falling back to CPU.`, 85);
-            console.warn('[Setup] ONNX GPU install failed:', onnxResult.error);
-        } else {
-            emit('Installing ONNX Runtime', 'ONNX Runtime GPU installed ✅', 90);
-        }
-    } else {
-        emit('Installing ONNX Runtime', 'Using pre-installed ONNX Runtime', 90);
-    }
-
-    // Step 5: Mark complete
-    emit('Finishing', 'Saving configuration...', 95);
-    markSetupComplete(gpuInfo);
-
-    emit('Complete', gpuInfo.note || 'Setup complete!', 100);
-    return gpuInfo;
 }
 
-module.exports = {
-    isSetupComplete,
-    getSavedSetup,
-    markSetupComplete,
-    runFirstTimeSetup,
-    detectGPU,
-    getInstallCommands,
-};
+async function runSetup(device, send) {
+    if (isDev) throw new Error('Development uses the local Python environment.');
+    if (!running) {
+        running = activate(device, send).catch(err => {
+            error = err.message;
+            throw err;
+        }).finally(() => { running = null; });
+    }
+    return running;
+}
+
+function cancel() { installer?.kill(); }
+function needsSetup() { return !isDev && !current; }
+
+module.exports = { initialize, needsSetup, getPlan, runSetup, cancel };

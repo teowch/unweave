@@ -1,6 +1,6 @@
 {
-    "name": "unweave",
-    "version": "0.0.2",
+    "name": "unweave-studio",
+    "version": "0.2.0-beta.1",
     "description": "Unweave — AI Audio Stem Separator",
     "main": "main.js",
     "private": true,
@@ -8,57 +8,99 @@
         "start": "electron .",
         "dev": "cross-env NODE_ENV=development electron .",
         "build:frontend": "cd ../frontend && npm run build",
-        "pack": "electron-builder --dir",
-        "dist:win": "electron-builder --win",
-        "dist:mac": "electron-builder --mac",
-        "dist:linux": "electron-builder --linux"
+        "pack": "pwsh.exe -NoProfile -File ../scripts/build-win.ps1 -Unpacked",
+        "dist:win": "pwsh.exe -NoProfile -File ../scripts/build-win.ps1",
+        "dist:mac": "bash ../scripts/build-mac.sh",
+        "dist:linux": "bash ../scripts/build-linux.sh"
     },
     "build": {
-        "appId": "com.unweave.app",
-        "productName": "Unweave",
+        "appId": "com.unweave.studio",
+        "productName": "Unweave Studio",
         "directories": {
-            "output": "../dist-electron"
+            "output": "../dist-electron/release"
         },
         "files": [
-            "**/*",
-            "!node_modules/**/*"
+            "config.js",
+            "first-run-setup.js",
+            "gpu-detect.js",
+            "main.js",
+            "preload.js",
+            "protocol.js",
+            "sidecar.js",
+            "assets/icon.png"
         ],
         "extraResources": [
             {
                 "from": "../backend",
                 "to": "backend",
                 "filter": [
-                    "**/*",
-                    "!.venv/**",
-                    "!__pycache__/**",
-                    "!output/**",
-                    "!uploads/**",
-                    "!*.wav",
-                    "!*.mp3"
+                    "api.py",
+                    "engine.py",
+                    "engine-win32-x64.json",
+                    "model-lock.json",
+                    "models.json",
+                    "modules.py",
+                    "AudioProcessor.py",
+                    "AudioProject.py",
+                    "persistence/*.py",
+                    "routes/*.py",
+                    "services/*.py",
+                    "utils/*.py"
                 ]
             },
             {
                 "from": "../frontend/dist",
-                "to": "frontend-dist"
-            },
-            {
-                "from": "resources/python",
-                "to": "python",
+                "to": "frontend-dist",
                 "filter": [
-                    "**/*",
-                    "!__pycache__/**",
-                    "!*.pyc"
+                    "index.html",
+                    "assets/*.{js,css,woff,woff2,svg,png,jpeg}",
+                    "covers/*.svg",
+                    "unweave.svg"
                 ]
             }
         ],
         "win": {
             "target": "nsis",
-            "icon": "assets/icon.ico"
+            "icon": "assets/icon.ico",
+            "extraResources": [
+                {
+                    "from": "../dist-electron/${env.UNWEAVE_STAGE}/python",
+                    "to": "python",
+                    "filter": [
+                        "python.exe",
+                        "*.dll",
+                        "LICENSE.txt",
+                        "DLLs/**/*",
+                        "Lib/**/*",
+                        "!Lib/site-packages/**/*",
+                        "!Lib/test/**/*",
+                        "!Lib/idlelib/**/*",
+                        "!Lib/tkinter/**/*",
+                        "!**/__pycache__/**/*",
+                        "!**/*.pyc"
+                    ]
+                }
+            ]
         },
         "mac": {
             "target": "dmg",
             "icon": "assets/icon.icns",
-            "category": "public.app-category.music"
+            "category": "public.app-category.music",
+            "extraResources": [
+                {
+                    "from": "../dist-electron/${env.UNWEAVE_STAGE}/python",
+                    "to": "python",
+                    "filter": [
+                        "**/*",
+                        "!**/__pycache__/**",
+                        "!**/*.pyc"
+                    ]
+                },
+                {
+                    "from": "../dist-electron/${env.UNWEAVE_STAGE}/native.json",
+                    "to": "backend/native.json"
+                }
+            ]
         },
         "linux": {
             "target": [
@@ -66,19 +108,39 @@
                 "deb"
             ],
             "icon": "assets/icon.png",
-            "category": "Audio"
+            "category": "Audio",
+            "extraResources": [
+                {
+                    "from": "../dist-electron/${env.UNWEAVE_STAGE}/python",
+                    "to": "python",
+                    "filter": [
+                        "**/*",
+                        "!**/__pycache__/**",
+                        "!**/*.pyc"
+                    ]
+                },
+                {
+                    "from": "../dist-electron/${env.UNWEAVE_STAGE}/native.json",
+                    "to": "backend/native.json"
+                }
+            ]
         },
         "nsis": {
-            "oneClick": false,
-            "allowToChangeInstallationDirectory": true
+            "oneClick": true,
+            "perMachine": false,
+            "artifactName": "Unweave-${version}-windows-${arch}.${ext}"
         }
-    },
-    "dependencies": {
-        "electron-is-dev": "^2.0.0"
     },
     "devDependencies": {
         "cross-env": "^7.0.3",
-        "electron": "^34.2.0",
-        "electron-builder": "^25.1.8"
-    }
+        "electron": "45.8.2",
+        "electron-builder": "26.18.0"
+    },
+    "overrides": {
+        "cross-spawn": "8.0.0",
+        "tar": "8.2.0",
+        "minimatch@>=7": "11.0.22",
+        "semver@>=7": "7.8.6"
+    },
+    "author": "teowch"
 }

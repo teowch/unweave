@@ -397,17 +397,9 @@ function App() {
     hydrateActiveProcessingRef.current = hydrateActiveProcessing
   }, [hydrateActiveProcessing])
 
-  useEffect(() => {
-    if (isElectron && window.electronAPI?.onSetupComplete) {
-      window.electronAPI.onSetupComplete(() => {
-        setSetupRequired(false)
-      })
-    }
-  }, [])
-
-  const handleSetupComplete = () => {
+  const handleSetupComplete = useCallback(() => {
     setSetupRequired(false)
-  }
+  }, [])
 
   const refreshLibrary = useCallback(async () => {
     try {
@@ -743,7 +735,7 @@ function App() {
             <div className="main-route-content" key={location.pathname}>
               {setupOpen ? (
                 <UtilityPage title={setupRequired ? 'Setting up Unweave' : 'GPU setup'} back={null}>
-                  <SetupView onSetupComplete={handleSetupComplete} />
+                  <SetupView required={setupRequired} onSetupComplete={handleSetupComplete} />
                 </UtilityPage>
               ) : (
                 <Routes>

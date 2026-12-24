@@ -1,23 +1,6 @@
-# Core web framework
-flask>=3.0.0,<4.0
-flask-cors>=4.0.0,<5.0
-
-# Audio processing
-demucs>=4.0.0,<5.0
-soundfile>=0.13.0,<0.14
-numpy>=2.0.0,<3.0
-
-# URL download
-yt-dlp[default]>=2026.8.19
-
-# PyTorch with CUDA 12.4 support
---extra-index-url https://download.pytorch.org/whl/cu124
-torch==2.6.0
-torchaudio==2.6.0
-torchvision==0.21.0
-
-# Audio separation engine
-audio-separator[gpu]>=0.18.0
-
-# FFmpeg binaries
-static_ffmpeg>=2.0
+# Default CPU setup for Windows and Linux.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu
+torchaudio==2.10.0+cpu
+torchvision==0.25.0+cpu
+-r requirements-base.txt

@@ -20,7 +20,7 @@ The backend is a Flask API that owns audio processing, project/file lookup, wave
 
 ## Environment
 
-- Python 3.10+
+- Python 3.12 and FFmpeg with ffprobe
 - Virtual environment expected at `backend/.venv`
 
 Set up:
@@ -40,22 +40,16 @@ Activate:
 source .venv/bin/activate
 ```
 
-Install dependencies:
+Choose a single accelerator for the environment. The shared requirements include CPU ONNX Runtime for compatibility. All six separation models run on PyTorch.
 
-```bash
-# Windows / Linux
-pip install -r requirements-win-linux.txt
+| Target | Command |
+| --- | --- |
+| CPU on Windows or Linux | `pip install -r requirements.txt` |
+| NVIDIA CUDA | `pip install -r requirements-win-linux.txt` |
+| Apple Silicon MPS | `pip install -r requirements-macos.txt` |
+| AMD ROCm on Linux | `pip install -r requirements-rocm.txt` |
 
-# macOS
-pip install -r requirements-macos.txt
-```
-
-The backend dependency layout is:
-
-- `requirements-base.txt`: shared backend/runtime dependencies
-- `requirements-win-linux.txt`: Windows and Linux GPU/runtime stack, including `requirements-base.txt`
-- `requirements-macos.txt`: macOS runtime stack, including `requirements-base.txt`
-- `requirements.txt`: combined/general backend requirements file that is also present in the repo
+The Windows installer has its own [verified engine lock](../docs/desktop-release.md). For tests, install `requirements-test.txt` in a CPU environment.
 
 ## Running the API
 

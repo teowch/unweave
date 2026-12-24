@@ -1,0 +1,133 @@
+// Real packaged acceptance check. Use a short local, non-musical test fixture.
+const { _electron: electron, expect } = require('@playwright/test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const [binary, fixture, device = 'cuda'] = process.argv.slice(2);
+assert(binary && fixture && fs.existsSync(fixture));
+const root = path.resolve('test-results');
+fs.mkdirSync(root, { recursive: true });
+const existing = process.argv[5];
+const profile = existing ? path.resolve(existing) : fs.mkdtempSync(path.join(root, 'packaged-'));
+assert(profile.startsWith(root + path.sep + 'packaged-'));
+console.log('Profile', profile);
+// Optional local wheel cache for repeated qualification of the exact same lock.
+if (!existing && process.env.UNWEAVE_TEST_CACHE) {
+    const lock = fs.readFileSync(path.resolve('backend/engine-win32-x64.json'));
+    const version = crypto.createHash('sha256').update(lock).digest('hex').slice(0, 16);
+    const folder = path.join(profile, 'engines', version, 'downloads');
+    fs.mkdirSync(folder, { recursive: true });
+    const files = JSON.parse(lock);
+    for (const { url } of [...files.common, ...files[device]]) {
+        const filename = decodeURIComponent(url.split('/').pop());
+        const local = path.join(process.env.UNWEAVE_TEST_CACHE, filename);
+        if (fs.existsSync(local)) fs.copyFileSync(local, path.join(folder, filename));
+    }
+}
+
+async function launch(first) {
+    const app = await electron.launch({
+        executablePath: path.resolve(binary),
+        args: ['--user-data-dir=' + profile],
+        env: first ? process.env : { ...process.env, HTTPS_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost' },
+        timeout: 60000,
+    });
+    let page;
+    try {
+        page = await app.firstWindow();
+        page.setDefaultTimeout(45000);
+        await page.waitForLoadState();
+        assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
+        assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
+        const button = name => page.getByRole('button', { name, exact: true });
+        const choose = page.locator('label:has-text("' +
+            (device === 'cuda' ? 'CUDA acceleration' : 'Slower processing') + '") input');
+        if (first) {
+            await choose.check();
+            await page.screenshot({ path: path.join(profile, 'setup.png') });
+            const download = page.getByRole('button', { name: /^Download / });
+            console.log('Setup', await download.innerText());
+            await download.click();
+            await expect(page.getByRole('progressbar')).toBeVisible();
+            await delay(1500);
+            await button('Cancel').click();
+            await expect(page.getByRole('alert')).toBeVisible();
+            assert(!fs.existsSync(path.join(profile, 'Library')), 'Backend started before setup completed');
+            console.log('Cancelled cleanly. Retrying.');
+            await download.click();
+        }
+        const until = Date.now() + 20 * 60000;
+        let previous;
+        while (!(await button('Add song').isVisible()) && Date.now() < until) {
+            if (await page.getByRole('alert').isVisible()) throw Error(await page.getByRole('alert').innerText());
+            const text = (await page.locator('body').innerText()).slice(-165);
+            if (text !== previous) console.log(text.replaceAll('\n', ' '));
+            previous = text;
+            await delay(2000);
+        }
+        await expect(button('Add song')).toBeVisible();
+        const url = await page.evaluate(() => window.electronAPI.backendUrl);
+        assert.equal((await fetch(new URL('/api/health', url))).status, 404);
+        const call = async route => {
+            const response = await page.evaluate(async endpoint => {
+                const result = await fetch(endpoint);
+                if (!result.ok) throw Error('HTTP ' + result.status);
+                return result.json();
+            }, url + '/api/' + route);
+            return response;
+        };
+        const health = await call('health');
+        assert.equal(health.device, device);
+        const system = await call('settings/system-info');
+        assert.equal(system.gpu_accelerated, device === 'cuda');
+        assert.equal(system.ffmpeg_available, true);
+        console.log('Engine', system.execution_provider, system.gpu_name, system.pytorch_version);
+        if (first) {
+            await button('Add song').click();
+            await page.locator('input[type=file]').setInputFiles(path.resolve(fixture));
+            await button('Six parts').click();
+            const response = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/process'), {
+                timeout: 600000,
+            });
+            await button('Separate song').click();
+            const result = await response;
+            if (!result.ok()) throw Error(await result.text());
+            console.log('Separation', result.status());
+        }
+        const history = await call('history');
+        assert.equal(history.length, 1);
+        const [song] = history;
+        assert.equal(song.stems.length, 6);
+        const exported = await fetch(url + '/api/project/' + encodeURIComponent(song.id) + '/export', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'wav', parts: song.stems.map(name => ({ name, gain: 0.5, pan: 0 })) }),
+        });
+        assert.equal(exported.status, 200);
+        assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 4).toString(), 'RIFF');
+        if (first) {
+            await button('Open mix').click();
+        } else {
+            await page.evaluate(id => { location.hash = '/library/' + id; }, song.id);
+        }
+        await expect(button('Play')).toBeEnabled({ timeout: 30000 });
+        console.log('PASS WAV export and six loaded audio tracks');
+        console.log('PASS', first ? 'first separation' : 'relaunch', history[0].stems.length);
+    } catch (error) {
+        if (page) {
+            console.log((await page.locator('body').innerText()).slice(0, 400));
+            await page.screenshot({ path: path.join(profile, 'failure.png') });
+        }
+        throw error;
+    } finally {
+        await app.close();
+    }
+}
+
+async function run() {
+    if (!existing) await launch(true);
+    await launch(false);
+}
+run().catch(err => { console.error(err); process.exitCode = 1; });

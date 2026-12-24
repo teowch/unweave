@@ -217,11 +217,11 @@ Typical fields include:
 
 ### `GET /gpu/setup-status`
 
-Returns current in-memory GPU setup status used by the setup/settings flows.
+Returns the last in-memory compatibility check. The desktop setup page receives installation progress over Electron IPC.
 
 ### `POST /gpu/re-setup`
 
-Triggers GPU re-detection and returns whether the runtime should change.
+Returns the running separator's verified device. To detect hardware and switch engines, use **Settings → System → GPU setup** in the installed desktop app.
 
 ## Related Docs
 

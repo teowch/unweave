@@ -7,7 +7,7 @@ import sys
 import shutil
 import os
 import subprocess
-from typing import Tuple, Dict, Any
+from typing import Dict, Any
 
 from utils.onnxruntime_compat import ensure_onnxruntime_compat
 
@@ -43,56 +43,25 @@ def get_cpu_name() -> str:
     return platform.processor() or platform.machine()
 
 
-def detect_execution_provider() -> Tuple[str, bool]:
-    """
-    Detects the best available execution provider for ONNX Runtime.
-    
-    Returns:
-        Tuple of (provider_name, is_gpu_accelerated)
-        - provider_name: 'CUDA', 'CoreML', or 'CPU'
-        - is_gpu_accelerated: True if hardware acceleration is available
-    """
-    try:
-        ort = ensure_onnxruntime_compat()
-        providers = ort.get_available_providers()
-        
-        if 'CUDAExecutionProvider' in providers:
-            return ('CUDA', True)
-        elif 'CoreMLExecutionProvider' in providers:
-            return ('CoreML', True)
-        else:
-            return ('CPU', False)
-    except ImportError:
-        logger.warning("onnxruntime not available for provider detection")
-        return ('CPU', False)
-    except Exception as e:
-        logger.warning(f"Error detecting execution provider: {e}")
-        return ('CPU', False)
+def verify_device(device, requested=None):
+    """Exercise the device chosen by the PyTorch separator, including a host readback."""
+    import torch
+    provider = {"cpu": "CPU", "mps": "MPS", "cuda": "ROCm" if torch.version.hip else "CUDA"}[device.type]
+    if requested and requested.lower() != provider.lower():
+        raise RuntimeError(f"{requested.upper()} is unavailable. Check your graphics driver or choose CPU.")
+    with torch.inference_mode():
+        sample = torch.ones((8, 8), device=device)
+        if (sample @ sample)[0, 0].item() != 8:
+            raise RuntimeError(f"{provider} failed the calculation check.")
+    return provider
 
 
-def get_system_info() -> Dict[str, Any]:
-    """
-    Collects comprehensive system information for the Settings page.
-    
-    Returns:
-        Dictionary with system info including:
-        - execution_provider: Current ONNX provider
-        - gpu_accelerated: Whether GPU acceleration is active
-        - python_version: Python version string
-        - os_info: Operating system info
-        - onnxruntime_version: ONNX Runtime version
-        - pytorch_version: PyTorch version (if installed)
-        - ffmpeg_available: Whether FFmpeg is detected
-        - gpu_name: GPU name (if available)
-        - gpu_memory_gb: GPU memory in GB (if available)
-        - cpu_count: Number of logical CPUs
-        - processor: Processor name
-        - disk_total_gb: Total disk space in GB
-        - disk_free_gb: Free disk space in GB
-        - disk_used_percent: Disk usage percentage
-    """
-    provider, is_accelerated = detect_execution_provider()
-    
+def get_system_info(provider=None) -> Dict[str, Any]:
+    if provider is None:
+        from services.container import audio_service
+        provider = audio_service.processor.provider
+    is_accelerated = provider != "CPU"
+
     info = {
         'execution_provider': provider,
         'gpu_accelerated': is_accelerated,
@@ -113,7 +82,7 @@ def get_system_info() -> Dict[str, Any]:
 
     # Get Disk Usage
     try:
-        total, used, free = shutil.disk_usage("/")
+        total, used, free = shutil.disk_usage(os.environ.get("LIBRARY_PATH", "."))
         info['disk_total_gb'] = round(total / (1024 ** 3), 1)
         info['disk_free_gb'] = round(free / (1024 ** 3), 1)
         info['disk_used_percent'] = round((used / total) * 100, 1)
@@ -132,7 +101,9 @@ def get_system_info() -> Dict[str, Any]:
         import torch
         info['pytorch_version'] = torch.__version__
         
-        if torch.cuda.is_available():
+        if provider == 'MPS':
+            info['gpu_name'] = info['processor']
+        elif provider in ('CUDA', 'ROCm') and torch.cuda.is_available():
             info['gpu_name'] = torch.cuda.get_device_name(0)
             # Get GPU memory in GB
             total_memory = torch.cuda.get_device_properties(0).total_memory
@@ -156,7 +127,6 @@ def get_system_info() -> Dict[str, Any]:
     
     # Check FFmpeg availability
     try:
-        import subprocess
         result = subprocess.run(['ffmpeg', '-version'], capture_output=True, timeout=5)
         info['ffmpeg_available'] = result.returncode == 0
     except Exception:
@@ -165,135 +135,12 @@ def get_system_info() -> Dict[str, Any]:
     return info
 
 
+
 def detect_gpu_hardware() -> Dict[str, Any]:
-    """
-    Detect GPU hardware and determine the appropriate runtime.
-    
-    This mirrors the gpu-detect.js logic (Phase 2 of ELECTRON_PLAN)
-    but runs on the Python side for the /api/gpu/re-setup endpoint.
-    
-    Returns:
-        Dict with keys:
-        - vendor: 'nvidia', 'amd', 'apple', 'none'
-        - runtime: 'cuda', 'rocm', 'directml', 'mps', 'cpu'
-        - cuda_variant: 'cu121', 'cu124', 'cu128' (NVIDIA only)
-        - gpu_name: Friendly GPU name
-        - driver_version: Driver version string
-        - compute_capability: Float (NVIDIA only)
-        - note: Optional info message
-    """
-    result = {
-        'vendor': 'none',
-        'runtime': 'cpu',
-        'gpu_name': None,
-        'driver_version': None,
-        'compute_capability': None,
-        'cuda_variant': None,
-        'note': None,
+    """Report the running engine. New installs are planned by the desktop host."""
+    info = get_system_info()
+    runtime = info['execution_provider'].lower()
+    return {
+        'vendor': {'cuda': 'nvidia', 'rocm': 'amd', 'mps': 'apple'}.get(runtime, 'none'),
+        'runtime': runtime, 'gpu_name': info['gpu_name'],
     }
-    
-    # 1. Check NVIDIA via nvidia-smi
-    try:
-        output = subprocess.check_output(
-            ['nvidia-smi', '--query-gpu=name,driver_version,compute_cap', '--format=csv,noheader'],
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-        ).decode().strip()
-        
-        if output:
-            parts = [p.strip() for p in output.split(',')]
-            if len(parts) >= 3:
-                result['vendor'] = 'nvidia'
-                result['gpu_name'] = parts[0]
-                result['driver_version'] = parts[1]
-                
-                try:
-                    cc = float(parts[2])
-                    result['compute_capability'] = cc
-                    driver_ver = float(parts[1].split('.')[0])
-                    
-                    if driver_ver < 525:
-                        result['runtime'] = 'cpu'
-                        result['note'] = f'NVIDIA driver {parts[1]} is too old (minimum: 525.60). Please update your driver.'
-                        return result
-                    
-                    if cc >= 10.0:
-                        result['cuda_variant'] = 'cu128'
-                        result['runtime'] = 'cuda'
-                        result['note'] = 'Blackwell architecture detected'
-                    elif cc >= 8.0:
-                        result['cuda_variant'] = 'cu124'
-                        result['runtime'] = 'cuda'
-                        result['note'] = 'Ada Lovelace/Ampere architecture detected'
-                    elif cc >= 7.0:
-                        result['cuda_variant'] = 'cu121'
-                        result['runtime'] = 'cuda'
-                        result['note'] = 'Turing/Volta architecture detected'
-                    else:
-                        result['runtime'] = 'cpu'
-                        result['note'] = f'GPU compute capability {cc} is too old for CUDA (minimum: 7.0)'
-                except (ValueError, IndexError):
-                    result['note'] = 'Could not parse compute capability'
-                
-                return result
-    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
-        pass
-    
-    # 2. Check AMD
-    if platform.system() == 'Linux':
-        try:
-            subprocess.check_output(['rocminfo'], stderr=subprocess.DEVNULL, timeout=10)
-            result['vendor'] = 'amd'
-            result['runtime'] = 'rocm'
-            result['note'] = 'AMD ROCm detected (Linux)'
-            return result
-        except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
-            pass
-    
-    elif platform.system() == 'Windows':
-        try:
-            output = subprocess.check_output(
-                ['wmic', 'path', 'win32_VideoController', 'get', 'name'],
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-            ).decode()
-            
-            # Check for AMD GPU (Radeon)
-            for line in output.strip().split('\n'):
-                line = line.strip()
-                if 'AMD' in line.upper() or 'RADEON' in line.upper():
-                    result['vendor'] = 'amd'
-                    result['runtime'] = 'directml'
-                    result['gpu_name'] = line
-                    result['note'] = 'AMD GPU detected — DirectML for ONNX models, CPU for Demucs'
-                    return result
-        except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
-            pass
-    
-    # 3. Check Apple Silicon
-    if platform.system() == 'Darwin':
-        try:
-            cpu_brand = subprocess.check_output(
-                ['sysctl', '-n', 'machdep.cpu.brand_string'],
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-            ).decode().strip()
-            
-            if 'Apple' in cpu_brand:
-                result['vendor'] = 'apple'
-                result['runtime'] = 'mps'
-                result['gpu_name'] = cpu_brand
-                result['note'] = 'Apple Silicon with MPS acceleration'
-                return result
-            else:
-                result['vendor'] = 'intel_mac'
-                result['runtime'] = 'cpu'
-                result['gpu_name'] = cpu_brand
-                result['note'] = 'Intel Mac — CPU only'
-                return result
-        except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
-            pass
-    
-    # 4. Fallback
-    result['note'] = 'No compatible GPU detected — running on CPU'
-    return result

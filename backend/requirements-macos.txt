@@ -1,11 +1,5 @@
-# macOS requirements with CoreML support
-# Supports both Intel and Apple Silicon
-
+# Apple Silicon, native arm64 interpreter. MPS is included in PyTorch.
+torch==2.10.0
+torchaudio==2.10.0
+torchvision==0.25.0
 -r requirements-base.txt
-
-# PyTorch for macOS
-torch==2.6.0
-torchaudio==2.6.0
-
-# ONNX Runtime with CoreML/Metal support
-onnxruntime-silicon>=1.16.0

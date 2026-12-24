@@ -1,6 +1,7 @@
 import os
 import sys
 import platform
+import shutil
 from pathlib import Path
 
 def _get_platform_dir() -> str:
@@ -21,6 +22,8 @@ def _get_platform_dir() -> str:
 
 def _bundle_dir() -> Path:
     """Get the base directory for ffmpeg binaries."""
+    if os.environ.get("UNWEAVE_FFMPEG"):
+        return Path(os.environ["UNWEAVE_FFMPEG"])
     # PyInstaller onefile: extracts to sys._MEIPASS
     if hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS)  # type: ignore[attr-defined]
@@ -45,11 +48,12 @@ def ffmpeg_paths() -> tuple[str, str]:
     else:
         ffmpeg = base / "ffmpeg"
         ffprobe = base / "ffprobe"
-        # Ensure execute permission on unix
-        if ffmpeg.exists(): os.chmod(ffmpeg, 0o755)
-        if ffprobe.exists(): os.chmod(ffprobe, 0o755)
-
     if not ffmpeg.exists() or not ffprobe.exists():
+        if not os.environ.get("UNWEAVE_FFMPEG"):
+            tool = shutil.which("ffmpeg")
+            probe = shutil.which("ffprobe")
+            if tool and probe:
+                return tool, probe
         raise FileNotFoundError(f"ffmpeg/ffprobe not found in: {base}")
 
     return str(ffmpeg), str(ffprobe)

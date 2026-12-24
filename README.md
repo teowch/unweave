@@ -4,6 +4,12 @@ Unweave is a local-first desktop app for separating songs into parts, practising
 
 ![Unweave mixer with the Night Drive demo](docs/screenshots/studio/mix.png)
 
+## Windows beta
+
+[Download Unweave Studio for Windows x64](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.1) · [Setup, compatibility and release checks](docs/desktop-release.md)
+
+The 133 MB installer includes Python. On first launch choose CPU (399 MB) or NVIDIA CUDA (3.16 GB). Each model downloads once on first use. This unsigned beta installs alongside the alpha with a separate local library.
+
 ## What It Does
 
 - Separate uploaded audio files into stems with `audio-separator` and related model backends.
@@ -32,15 +38,10 @@ Unweave is a local-first desktop app for separating songs into parts, practising
 
 ## Prerequisites
 
-- Node.js 18+
-- Python 3.10+
-- npm
-- A Python virtual environment at `backend/.venv`
-
-Optional:
-
-- NVIDIA CUDA 12.x or another supported GPU runtime if you want hardware acceleration
-- System FFmpeg as a fallback, though the app can bundle/provision FFmpeg for packaged use
+- Node.js 22.12+ and npm
+- Python 3.12 and a virtual environment at `backend/.venv`
+- FFmpeg and ffprobe on PATH or in the backend vendor folder
+- An appropriate graphics driver for hardware acceleration
 
 ## Development Setup
 
@@ -86,11 +87,11 @@ source .venv/bin/activate
 Install backend dependencies:
 
 ```bash
-# Windows / Linux
-pip install -r requirements-win-linux.txt
-
-# macOS
-pip install -r requirements-macos.txt
+# Choose one in a fresh environment
+pip install -r requirements.txt            # Windows or Linux CPU
+pip install -r requirements-win-linux.txt  # NVIDIA CUDA
+pip install -r requirements-macos.txt      # Apple Silicon
+pip install -r requirements-rocm.txt       # AMD ROCm on Linux
 ```
 
 These platform files include the shared backend dependency set from `requirements-base.txt`.
@@ -134,29 +135,16 @@ and failure artifacts.
 
 ## Production Builds
 
-Build the renderer:
+Use Node 24, PowerShell 7 and Windows x64. From the repository root run the following commands.
 
-```bash
-cd frontend
-npm run build
+```powershell
+npm ci
+npm --prefix frontend ci
+npm --prefix electron ci
+npm --prefix electron run dist:win
 ```
 
-Create a Windows installer:
-
-```bash
-cd electron
-npm run dist:win
-```
-
-Other Electron packaging commands:
-
-```bash
-npm run pack
-npm run dist:mac
-npm run dist:linux
-```
-
-Packaged output is written to `dist-electron/`.
+The installer is written to `dist-electron/release/`. See the [release guide](docs/desktop-release.md) for tests, dependency locks and experimental builds.
 
 ## Architecture Summary
 
@@ -169,5 +157,5 @@ The current migration direction is to use SQLite as the source of truth for proj
 ## Notes
 
 - The root `npm run start` command is for backend + frontend development, not packaged Electron output.
-- The Electron package version is defined in [electron/package.json](/E:/dev/unweave/electron/package.json).
+- The Electron package version is defined in [electron/package.json](electron/package.json).
 - API endpoints are documented in [API_DOCUMENTATION.md](API_DOCUMENTATION.md).

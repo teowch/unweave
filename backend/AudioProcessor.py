@@ -5,6 +5,12 @@ Handles the actual audio processing using the audio-separator library.
 from services.log_interceptor import intercept
 import os
 import logging
+import json
+from pathlib import Path
+import sys
+import weakref
+import numpy as np
+import soundfile as sf
 from typing import Dict, Optional, Callable
 
 from utils.onnxruntime_compat import ensure_onnxruntime_compat
@@ -12,11 +18,72 @@ from utils.onnxruntime_compat import ensure_onnxruntime_compat
 ensure_onnxruntime_compat()
 
 from audio_separator.separator import Separator
-from modules import MODULE_REGISTRY, get_module
+from modules import MODULE_REGISTRY, get_module, load_model_data
+from utils.download import fetch
+from utils.hardware import verify_device
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
+
+class StudioSeparator(Separator):
+    """Resolve only the models shipped in our catalog, including offline."""
+
+    def setup_torch_device(self, system_info):
+        if os.environ.get("UNWEAVE_DEVICE") == "cpu":
+            import torch
+            self.torch_device = self.torch_device_cpu = torch.device("cpu")
+            self.onnx_execution_provider = ["CPUExecutionProvider"]
+        else:
+            super().setup_torch_device(system_info)
+
+    def list_supported_model_files(self):
+        catalog = load_model_data()
+        supported = {"Demucs": {}, "MDXC": {}}
+        for config in MODULE_REGISTRY.values():
+            name = config["model"]
+            entry = catalog[name]
+            family = "Demucs" if name.endswith(".yaml") else "MDXC"
+            supported[family][entry["display_name"]] = entry
+        return supported
+
+    def download_file_if_not_exists(self, url, output_path):
+        # The separator supplies an unversioned URL. Always use the locked source.
+        path = Path(output_path)
+        manifest = json.loads(Path(__file__).with_name("model-lock.json").read_text(encoding="utf8"))
+        spec = manifest[path.name]
+        last = -1
+
+        def report(n):
+            nonlocal last
+            percent = n * 100 // spec["size"]
+            if percent != last:
+                print(f"{percent}% downloading {path.name}", file=sys.stderr)
+                last = percent
+
+        fetch(path=path, progress=report, **spec)
+
+    def load_model(self, model_filename):
+        # Free the previous model before allocating the next stage's weights.
+        self.model_instance = None
+        super().load_model(model_filename)
+        # 0.41.1 drops quiet tracks below 1e-6. Preserve the actual samples
+        # when a song lacks a part, keeping all tracks the same length.
+        instance = self.model_instance
+        original = weakref.WeakMethod(instance.write_audio)
+        output_dir, rate = instance.output_dir, instance.sample_rate
+
+        def write_track(stem_path, stem_source):
+            if not stem_source.size or not np.isfinite(stem_source).all():
+                raise ValueError("The model returned invalid samples.")
+            if np.max(np.abs(stem_source)) < 1e-6:
+                frames = stem_source.T if stem_source.shape[0] in (1, 2) else stem_source
+                sf.write(os.path.join(output_dir, stem_path), frames, rate)
+            else:
+                original()(stem_path, stem_source)
+
+        instance.write_audio = write_track
 
 
 class AudioProcessor:
@@ -35,7 +102,11 @@ class AudioProcessor:
             output_format: Output format for separated audio (default: flac)
         """
         self.output_format = output_format
-        self.separator = Separator(output_format=self.output_format)
+        self.separator = StudioSeparator(output_format=self.output_format)
+        self.provider = verify_device(self.separator.torch_device, os.environ.get("UNWEAVE_DEVICE"))
+        if os.environ.get("ELECTRON_MODE") == "1":
+            # Fail setup early if an architecture's optional dependencies are missing.
+            from audio_separator.separator.architectures import demucs_separator, mdxc_separator
     
     def execute_module(
         self, 
@@ -74,10 +145,12 @@ class AudioProcessor:
         # Run separation - wrap with intercept to capture processing progress
         logger.info(f"Processing module: {module_name}...")
         with intercept(interceptor_callback, event_type="processing"):
-            self.separator.separate(
+            written = self.separator.separate(
                 input_path,
                 custom_output_names=config["custom_output_names"]
             )
+            if not written:
+                raise RuntimeError(f"{module_name} failed to separate the audio. Check the input and available memory.")
         
         # Map and return output paths
         outputs = {}
@@ -86,7 +159,7 @@ class AudioProcessor:
             if os.path.exists(full_path):
                 outputs[stem_key] = full_path
             else:
-                logger.warning(f"Expected output file not found: {full_path}")
+                raise RuntimeError(f"Separation did not produce {stem_key}. Retry the separation.")
         
         logger.info(f"Module '{module_name}' completed. Outputs: {list(outputs.keys())}")
         return outputs
