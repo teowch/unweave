@@ -4,8 +4,8 @@ import { useAdditionalSeparation } from '../../hooks/useAdditionalSeparation'
 import { useAudioPlayer } from '../../hooks/useAudioPlayer'
 import { downloadStem } from '../../services/api'
 import { saveBlob } from '../../services/download'
-import { mixVolumes, outputSets, sortStems, stemInfo } from '../../services/listening'
-import { mixParts } from '../../services/parts'
+import { mixVolumes, sortStems, stemInfo } from '../../services/listening'
+import { mixParts, resolveMix } from '../../services/parts'
 import { clamp, defaultStem, read, save, markRecent, mixDescription } from '../../services/studio'
 import { PageHeader } from '../common/Header'
 import Cover from '../common/Cover'
@@ -36,14 +36,25 @@ export default function EditorView({
   track, suspended, onProjectRefresh, onConsistencyIssue, prefs, queue,
 }) {
   const { audioUrls, peaks, failed } = useProjectData(track, onConsistencyIssue)
-  const [initial] = useState(() => read('mix:' + track.id, {}))
-  const [ids, setIds] = useState(() =>
-    (initial.ids || outputSets(track.stems)[0]?.stems || []).filter((id) => track.stems.includes(id)),
-  )
-  const [mix, setMix] = useState(initial.states || {})
+  const [initial] = useState(() => resolveMix(track.stems, read('mix:' + track.id, {})))
+  const [available, setAvailable] = useState(track.stems)
+  const [selected, setIds] = useState(initial.ids)
+  const [controls, setMix] = useState(initial.states)
   const [lastSources, setLastSources] = useState(initial.lastSources || {})
-  const groups = useMemo(() => mixParts(track.stems, ids, lastSources), [track.stems, ids, lastSources])
   const [undo, setUndo] = useState(null)
+  // Resolve a refreshed catalog before any audio or UI hook reads its IDs.
+  const { ids, states: mix } = available === track.stems
+    ? { ids: selected, states: controls }
+    : resolveMix(track.stems, { ids: selected, states: controls, lastSources })
+  if (available !== track.stems) {
+    setAvailable(track.stems)
+    if (ids.length !== selected.length || ids.some((id, i) => id !== selected[i])) {
+      setIds(ids)
+      setMix(mix)
+      setUndo(null)
+    }
+  }
+  const groups = useMemo(() => mixParts(track.stems, ids, lastSources), [track.stems, ids, lastSources])
   const [loop, setLoop] = useState(initial.loop || null)
   const [speed, setSpeed] = useState(initial.speed || 1)
   const [master, setMaster] = useState(() => read('monitor', 0.5))
@@ -143,8 +154,10 @@ export default function EditorView({
     const next = ids.filter((id) => id !== from)
     if (to && !next.includes(to)) next.push(to)
     if (!next.length) pause()
-    if (from && !to) {
-      setLastSources((old) => ({ ...old, [stemInfo(from).label]: from }))
+    const source = to || from
+    // A single available version isn't a deliberate choice between sources.
+    if (groups.some(({ versions }) => versions.length > 1 && versions.some(({ id }) => id === source))) {
+      setLastSources((old) => ({ ...old, [stemInfo(source).label]: source }))
     }
     if (from && to) {
       // Switching versions replaces the source under the existing controls.

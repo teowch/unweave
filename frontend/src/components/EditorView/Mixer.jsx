@@ -1,5 +1,6 @@
 import Icon from '../common/Icon'
 import { clock, tone } from '../../services/studio'
+import { versionInfo } from '../../services/parts'
 import StemRow from './StemRow'
 
 export default function Mixer({
@@ -56,7 +57,7 @@ export default function Mixer({
                   style={{ '--tone': tone(type) }}
                   onClick={() => changePart(null, preferred.id)}
                   aria-label={'Add ' + label + ' to mix'}
-                  title={'Add ' + label + (versions.length > 1 ? ' · ' + preferred.source : '')}
+                  title={'Add ' + label + (versions.length > 1 ? ' · ' + versionInfo(preferred, false, versions).label : '')}
                 >
                   {prefs.icons && <Icon name={type === 'vocal' ? 'Vocals' : label} size={16} />}
                   {label}

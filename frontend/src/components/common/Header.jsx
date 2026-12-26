@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import Brand from './Brand'
 import Icon from './Icon'
+import QueueCloseDialog from './QueueCloseDialog'
 
 function BackButton({ destination, onBack }) {
   const navigate = useNavigate()
@@ -32,9 +33,10 @@ export function PageHeader({ title, back, onBack, song = false, children }) {
   )
 }
 
-export default function Header({ settingsOpen, onSettings, disabled, path, queue }) {
+export default function Header({ settingsOpen, onSettings, disabled, path, queue, recovering }) {
   const titleBar = document.getElementById('window-titlebar')
   const active = queue.status && !queue.status.isFinished
+  const processing = active || !!queue.running || recovering
   const waiting = queue.items.filter((item) => item.state === 'waiting').length
   const failed = queue.items.some((item) => item.state === 'error')
   const mixer = path?.startsWith('/library/') || path === '/mixer'
@@ -57,6 +59,9 @@ export default function Header({ settingsOpen, onSettings, disabled, path, queue
   return (
     <div className="studio app-header">
       {titleBar ? createPortal(header, titleBar) : header}
+      {window.electronAPI?.onQueueClose && (processing || waiting > 0) && (
+        <QueueCloseDialog active={processing} waiting={waiting} />
+      )}
       {!disabled && (
         <nav className="app-tabs" aria-label="Main">
           <Link to="/library" aria-current={path === '/library' || path === '/split' ? 'page' : undefined}>Songs</Link>

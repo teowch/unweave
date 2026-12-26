@@ -1,4 +1,5 @@
 import { sortPartLabels, sortStems } from './listening.js';
+import { resolveMix } from './parts.js';
 
 export const DEFAULT_PRESET = 'htdemucs_6s';
 
@@ -18,7 +19,9 @@ export function initialPresetStems(batches = []) {
     const presets = batches.filter(batch => SEPARATION_PRESETS.includes(batch.module_id));
     if (presets.length < 2) return null;
     const primary = presets.find(batch => batch.batch_order === 1);
-    return primary?.output_paths?.length ? sortStems(primary.output_paths) : null;
+    if (!primary?.output_paths?.length) return null;
+    const available = presets.flatMap(batch => batch.output_paths || []);
+    return resolveMix(available, { ids: sortStems(primary.output_paths) }).ids;
 }
 
 function outputLabels(module) {

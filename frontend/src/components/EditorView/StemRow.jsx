@@ -139,13 +139,13 @@ export default function StemRow({
         </button>
       )}
       <div className="part-identity">
+        {prefs.icons && (
+          <span className="glyph">
+            <Icon name={type === 'vocal' ? 'Vocals' : label} size={20} label={label + ' instrument'} />
+          </span>
+        )}
         <div className="part-label">
           <div className="pname flex">
-            {prefs.icons && (
-              <span className="glyph">
-                <Icon name={type === 'vocal' ? 'Vocals' : label} size={20} label={label + ' instrument'} />
-              </span>
-            )}
             <span className="stem-name">
               {label}
               {state.locked && (

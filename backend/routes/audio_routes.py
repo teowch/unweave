@@ -60,6 +60,19 @@ def _get_active_job_conflict():
         'project_id': job['project_id'],
     }), 409
 
+
+def _separation_error(project_id, error):
+    # Check ownership while this request still holds the processing lease.
+    # A user can resume or discard the job before the client sees this response.
+    payload = {"error": str(error), "project_id": project_id}
+    snapshot = project_service.get_active_processing_job_snapshot()
+    job = snapshot["job"] if snapshot else None
+    if (job and job["project_id"] == project_id
+            and job["state"] in {"awaiting_recovery", "interrupted", "recovering"}):
+        payload["recovery_job_id"] = job["id"]
+    return jsonify(payload), 500
+
+
 @audio_bp.route('/modules', methods=['GET'])
 def get_modules():
     return jsonify({'modules': get_modules_for_api()}), 200
@@ -249,7 +262,7 @@ def process_audio(processing_lease):
         except Exception as e:
             import traceback
             traceback.print_exc()
-            return jsonify({'error': str(e)}), 500
+            return _separation_error(project_id, e)
 
 @audio_bp.route('/process-url', methods=['POST'])
 @_exclusive_processing
@@ -279,6 +292,7 @@ def process_url(processing_lease):
     if not temp_project_id:
         return jsonify({'error': 'temp_project_id required'}), 400
 
+    project_id = None
     try:
         with useSSEManager(sse_manager, temp_project_id) as (_sse_manager, state):
             sse_message_handler = SSEMessageHandler(temp_project_id, _sse_manager)
@@ -300,7 +314,7 @@ def process_url(processing_lease):
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return _separation_error(project_id, e)
 
 @audio_bp.route('/project/<project_id>/run-modules', methods=['POST'])
 @_exclusive_processing
@@ -330,7 +344,7 @@ def run_additional_modules(project_id, processing_lease):
     except SilentVocalTrack as exc:
         return jsonify(error=str(exc), project_id=project_id, unavailable=True), 422
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _separation_error(project_id, e)
 
 @audio_bp.route('/unify', methods=['POST'])
 def unify_tracks():

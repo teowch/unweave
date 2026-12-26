@@ -312,7 +312,7 @@
 .studio .library .last-opened h3 {margin:0 0 10px}
 .studio .library .resume {width:100%;display:grid;grid-template-columns:108px minmax(0,1fr);
   background:var(--stage);border:1px solid var(--line);border-radius:12px;gap:20px;padding:18px;text-align:left;white-space:normal}
-.studio .library .resume:hover, .studio .library .job.finished:hover {background:color-mix(in srgb,var(--ac) 6%,var(--stage))}
+.studio .library .resume:hover {background:color-mix(in srgb,var(--ac) 6%,var(--stage))}
 .studio .resume .art {height:108px;width:108px;border-radius:9px}
 .studio .resume .resume-title {font-size:18px;letter-spacing:-.4px;font-weight:630;margin-bottom:3px;display:block}
 .studio .resume .small {font-weight:400;display:block}
@@ -544,11 +544,10 @@
 .studio .songline .line-info {min-width:0;flex:1}
 .studio .job-result {color:var(--ac);font-weight:550}
 .studio .job-notice {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
-.studio .job {padding:18px;display:grid;grid-template-columns:108px minmax(0,1fr) auto;gap:20px;align-items:center;border-radius:12px;
+.studio .active-job {padding:18px;display:grid;grid-template-columns:108px minmax(0,1fr) auto;gap:20px;align-items:center;border-radius:12px;
   background:var(--stage);border:1px solid var(--line)}
-.studio .job .art {height:108px;width:108px;border-radius:9px}
-.studio .job .job-info {min-width:0}
-.studio .job:not(.finished) .job-info {grid-column:2/-1}
+.studio .active-job .art {height:108px;width:108px;border-radius:9px}
+.studio .active-job .job-info {min-width:0;grid-column:2/-1}
 .studio .job .job-title {min-width:0;justify-content:space-between;gap:8px}
 .studio .job h3 {font-size:18px;letter-spacing:-.4px;margin:0;min-width:0}
 .studio .job .cancel-job {font-weight:480;color:var(--sub);min-height:30px;padding:0 8px}
@@ -562,7 +561,7 @@
 .studio .job-meter progress::-moz-progress-bar {background:var(--ac);border-radius:6px}
 .studio .job-meter .tabular {min-width:36px;white-space:nowrap;text-align:right;font-weight:600;font-size:13px}
 .studio .job-result {font-size:13px;margin-top:5px;gap:5px}
-.studio .job .part-list {margin-top:13px;gap:9px 16px}
+.studio .active-job .part-list {margin-top:13px;gap:9px 16px}
 .studio .part-list {display:flex;align-items:center;flex-wrap:wrap;gap:10px 15px}
 .studio .part-list span {display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--sub)}
 .studio .part-list svg {color:var(--tone);stroke-width:2}
@@ -613,23 +612,21 @@
 .studio .review-footer {margin-top:23px}
 .studio .review-footer button {min-height:38px;padding-inline:16px}
 @container (max-width:760px) {
-  .studio .job {padding:14px;gap:14px;grid-template-columns:84px minmax(0,1fr) auto}
-  .studio .job .art {width:84px;height:84px}
-  .studio .job.finished .part-list {display:grid;grid-template-columns:repeat(3,max-content)}
+  .studio .active-job {padding:14px;gap:14px;grid-template-columns:84px minmax(0,1fr) auto}
+  .studio .active-job .art {width:84px;height:84px}
   .studio .importer {--edge:16px}
 }
 @container (max-width:590px) {
   .studio .page-title {padding-block:16px 13px;gap:6px}
   .studio .page-title h2 {font-size:20px}
-  .studio .job {grid-template-columns:50px minmax(0,1fr);gap:11px 12px}
-  .studio .job .art {width:50px;height:50px}
+  .studio .active-job {grid-template-columns:50px minmax(0,1fr);gap:11px 12px}
+  .studio .active-job .art {width:50px;height:50px}
   .studio .job-info, .studio .job-finished, .studio .job-process {display:contents}
-  .studio .job .art {grid-row:1/3;grid-column:1}
+  .studio .active-job .art {grid-row:1/3;grid-column:1}
   .studio .job .job-title {grid-column:2;grid-row:1;align-self:end}
   .studio .job .job-estimate,.studio .job .job-result {grid-column:2;grid-row:2;margin-top:-9px;align-self:start;font-size:12px}
-  .studio .job .job-meter, .studio .job .part-list {grid-column:1/-1;margin:0}
+  .studio .job .job-meter, .studio .active-job .part-list {grid-column:1/-1;margin:0}
   .studio .job h3 {font-size:16px}
-  .studio .job.finished .part-list {justify-content:space-between;gap:9px}
   .studio .importer .switch button {padding-inline:9px}
   .studio .song-review .part-list {grid-template-columns:repeat(3,1fr)}
   .studio .song-review .part-list span {flex-direction:row;justify-content:center}
@@ -641,7 +638,7 @@
   .studio .queue-entry {gap:8px}
 }
 @container (max-width:410px) {
-  .studio .job {padding:12px;gap:9px}
+  .studio .active-job {padding:12px;gap:9px}
   .studio .job .job-estimate {font-size:11.5px}
   .studio .chosen-song {padding:12px;gap:12px}
   .studio .chosen-song .art {height:58px;width:58px}
@@ -682,15 +679,10 @@
 .studio .empty-library svg {color:var(--ac);margin:0 auto 12px}
 .studio .empty-library h3 {font-size:16px;margin:0 0 5px}
 @container (max-width:650px) {
-  .studio .library .resume-wrap .resume, .studio .library .job.finished {grid-template-columns:60px minmax(0,1fr);gap:12px;padding:14px}
-  .studio .resume-wrap .art, .studio .job.finished .art {width:60px;height:60px;align-self:start}
+  .studio .library .resume-wrap .resume {grid-template-columns:60px minmax(0,1fr);gap:12px;padding:14px}
+  .studio .resume-wrap .art {width:60px;height:60px;align-self:start}
   .studio .edit-panel {padding:18px}
   .studio .edit-panel input {font-size:16px}
-}
-@container (max-width:410px) {
-  .studio .library .job.finished {gap:10px;grid-template-columns:44px minmax(0,1fr);padding:12px}
-  .studio .job.finished .art {width:44px;height:44px}
-  .studio .job.finished .job-result {font-size:11.5px}
 }
 
 .studio.utility-nav {min-height:auto}

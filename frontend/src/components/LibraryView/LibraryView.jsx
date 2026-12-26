@@ -50,7 +50,7 @@ export default function LibraryView({ items: available, refresh, loading, error,
   const [search, setSearch] = useState('')
   const [dragging, setDragging] = useState(false)
   const { input, setInput, handlers } = useSongActions(setEdit)
-  const pending = Boolean(queue.status && !queue.status.isFinished) || queue.items.length > 0
+  const pending = Boolean(queue.status && !queue.status.isFinished) || queue.items.some((item) => item.state === 'waiting')
   const busy = (id) => (queue.status?.projectId === id && !queue.status.isFinished)
     || queue.items.some((item) => item.projectId === id && item.state === 'waiting')
   const recent =

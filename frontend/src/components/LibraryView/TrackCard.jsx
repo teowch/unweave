@@ -3,17 +3,21 @@ import Cover from '../common/Cover'
 import { Wave } from '../common/Wave'
 import { combined, envelope } from '../../services/wave'
 import { read, clock, mixDescription } from '../../services/studio'
-import { formatProjectDate, mixVolumes, outputSets } from '../../services/listening'
+import { formatProjectDate, mixVolumes } from '../../services/listening'
+import { resolveMix } from '../../services/parts'
 import { getWaveform } from '../../services/api'
 
 export default function TrackCard({ item, recent, action }) {
   const [data, setData] = useState(null)
-  const mix = useMemo(() => read('mix:' + item.id, {}), [item.id])
+  const mix = useMemo(() => {
+    const saved = read('mix:' + item.id, {})
+    return recent ? resolveMix(item.stems, saved) : saved
+  }, [item.id, item.stems, recent])
   useEffect(() => {
     if (!recent) return
     let cancelled = false
-    const ids = mix.ids || outputSets(item.stems)[0]?.stems || []
-    const gains = mixVolumes(ids, mix.states || {}, 1)
+    const { ids, states } = mix
+    const gains = mixVolumes(ids, states, 1)
     Promise.all(ids.map((id) => getWaveform(item.id, id).catch(() => null))).then((waves) => {
       if (cancelled) return
       setData({
@@ -44,7 +48,7 @@ export default function TrackCard({ item, recent, action }) {
           <span className="small">
             {[
               mix.loop && 'Loop ' + mix.loop.map(clock).join('–'),
-              mixDescription(mix.ids || outputSets(item.stems)[0]?.stems || [], mix.states || {}, item.stems),
+              mixDescription(mix.ids, mix.states, item.stems),
               mix.speed < 1 && mix.speed + '×',
             ]
               .filter(Boolean)

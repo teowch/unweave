@@ -25,7 +25,7 @@ export function useAdditionalSeparation({ track, queue, onProjectRefresh }) {
   let actionLabel = track.original && track.available_modules.length ? 'Separate more' : null
   if (waiting) actionLabel = 'Separation queued'
   else if (busy) actionLabel = progress === null ? 'Separating…' : 'Separating · ' + progress + '%'
-  else if (error) actionLabel = 'Retry separation'
+  else if (pending?.state === 'error') actionLabel = 'Retry separation'
 
   useEffect(() => {
     if (!latest || latest.jobId === seen.current) return

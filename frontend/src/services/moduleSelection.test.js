@@ -86,8 +86,24 @@ test('the initial mix follows the first preset even when recovery returns batche
         output_paths: ['base_instrumental.instrumental.flac', 'base_vocals.vocal.flac'] };
     const six = { batch_order: 2, module_id: 'htdemucs_6s', output_paths: ['vocals_htdemucs_6s.vocal.flac'] };
     assert.deepEqual(initialPresetStems([six, pair]), ['base_vocals.vocal.flac', 'base_instrumental.instrumental.flac']);
+    const band = { ...six, batch_order: 1, output_paths: [...six.output_paths, 'drums_htdemucs_6s.drums.flac'] };
+    assert.deepEqual(initialPresetStems([{ ...pair, batch_order: 2 }, band]),
+        ['base_vocals.vocal.flac', 'drums_htdemucs_6s.drums.flac']);
     assert.equal(initialPresetStems([pair]), null);
     assert.equal(initialPresetStems([]), null);
+});
+
+test('adding a six-part split to a four-part preset defaults only drums and bass to six', () => {
+    const four = { batch_order: 1, module_id: 'htdemucs_4s', output_paths: [
+        'vocals_htdemucs.vocal.flac', 'drums_htdemucs.drums.flac', 'bass_htdemucs.bass.flac', 'other_htdemucs.other.flac',
+    ] };
+    const six = { batch_order: 2, module_id: 'htdemucs_6s', output_paths: [
+        ...four.output_paths.map(path => path.replace('_htdemucs.', '_htdemucs_6s.')),
+        'guitar_htdemucs_6s.guitar.flac', 'piano_htdemucs_6s.piano.flac',
+    ] };
+    assert.deepEqual(initialPresetStems([four, six]), [
+        'vocals_htdemucs.vocal.flac', 'drums_htdemucs_6s.drums.flac', 'bass_htdemucs_6s.bass.flac', 'other_htdemucs.other.flac',
+    ]);
 });
 
 test('the preview shows the vocal pair in the mixer and names the resulting lead and backing parts', () => {

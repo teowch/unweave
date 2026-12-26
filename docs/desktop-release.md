@@ -10,7 +10,8 @@ The beta uses its own installation directory and library. Keep your alpha instal
 
 - The uninstaller keeps the current account’s profile by default. Confirming removal twice deletes the local song library, mixes, settings, engines and models. Original files outside the profile are unaffected. Upgrades and ordinary silent uninstalls preserve the profile.
 - Setup marks a compatible GPU as **Recommended**. Expand **Details** to see which package is downloading or installing and how many packages passed verification.
-- **Processes** shows the current separation, waiting requests and up to 25 recent results. **Add song** and **Separate more** use the same queue. Clearing the list keeps the songs. Waiting requests stay in the current session. Keep Unweave open until they start.
+- **Processes** shows the current separation, waiting requests and up to 25 recent results. **Add song** and **Separate more** use the same queue. Clearing the list keeps the songs. If a separation needs recovery, use the recovery dialog. Other retryable errors appear under **Stopped**.
+- Closing the window during processing prompts you to **Keep open** or **Quit now**. Escape keeps processing. Quitting interrupts the current separation and removes waiting requests. You can review interrupted work on the next launch if Unweave saved a recovery record.
 - **Mixer** returns to the last song you opened. Use **Not in mix** to add an available part or the source selector beneath an instrument to switch versions while keeping the mix controls.
 
 ### Download and disk budget
@@ -59,7 +60,7 @@ The dependency manifest is [engine-win32-x64.json](../backend/engine-win32-x64.j
 Run these checks with a short, local non-musical WAV fixture from the repository root. Each smoke run creates a separate test profile and downloads the engine and six-part model.
 
 ```powershell
-node --test tests/engine.test.cjs
+node --test tests/engine.test.cjs tests/queue-close.test.cjs
 npm --prefix frontend run lint -- --max-warnings=0
 npm --prefix frontend test
 backend/.venv/Scripts/python.exe -m pytest backend/tests -q

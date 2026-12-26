@@ -22,7 +22,7 @@ function Part({ group, states, change, download, added, icons }) {
           checked={!!active}
           disabled={locked}
           onChange={() => {
-            setPending(current.id)
+            setPending(null)
             if (active) change(current.id, null)
             else change(null, current.id)
           }}
@@ -37,8 +37,8 @@ function Part({ group, states, change, download, added, icons }) {
       {versions.length > 1 && (
         <SourcePicker label={label + ' version'} versions={versions} value={current.id}
           locked={locked} added={added} onChange={(id) => {
-            setPending(id)
             if (active) change(current.id, id)
+            else setPending(id)
           }} />
       )}
       <button

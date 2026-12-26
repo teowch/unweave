@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { processFile, processUrl, runModules } from '../services/api'
-import { moveWaiting } from '../services/separationQueue'
+import { moveWaiting, stoppedRequest } from '../services/separationQueue'
 
 // The backend accepts one job at a time. Files waiting for their turn remain
 // File objects in this renderer and are never copied into persistent storage.
@@ -29,10 +29,17 @@ export function useSeparationQueue({ latest, active, finished, blocked, dismiss,
     const run = async () => {
       owner.current = next.id
       change(next.id, { state: 'running' })
+      let assignedId
       try {
         if (finished && !(await dismiss()))
           throw new Error('Could not clear the previous result. Retry to continue.')
-        await start(next.projectId || next.id)
+        const existing = await start(next.projectId || next.id, (id) => { assignedId = id })
+        if (existing) {
+          // A prior job surfaced during preflight. It may need recovery.
+          change(next.id, { state: 'waiting' })
+          return
+        }
+        assignedId ??= next.projectId
         if (next.projectId) await runModules(next.projectId, next.modules)
         else if (next.file) await processFile(next.file, next.modules, next.id, next.name)
         else await processUrl(next.url, next.modules, next.id, next.name)
@@ -40,20 +47,12 @@ export function useSeparationQueue({ latest, active, finished, blocked, dismiss,
         await refresh()
         change(next.id, null)
       } catch (error) {
-        const conflict = error.response?.data?.active_job
-        if (conflict) {
-          await start(conflict)
+        const snapshot = await hydrate()
+        if (error.response?.data?.active_job) {
           change(next.id, { state: 'waiting' })
         } else {
-          await hydrate()
           await refresh()
-          const reason = error.response?.data
-          change(next.id, {
-            state: reason?.cancelled ? 'cancelled' : reason?.unavailable ? 'unavailable' : 'error',
-            error: error.userMessage || error.message || 'Separation failed.',
-            resultId: reason?.unavailable ? reason.project_id : null,
-            file: reason?.cancelled || reason?.unavailable ? undefined : next.file,
-          })
+          change(next.id, stoppedRequest(assignedId, error, snapshot))
         }
       } finally {
         owner.current = null

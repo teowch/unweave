@@ -132,6 +132,26 @@ def test_cancel_is_limited_to_an_active_fresh_import(admission_context, monkeypa
         assert client.post(target).status_code == 409
 
 
+@pytest.mark.parametrize("kind", ["file", "url"])
+@pytest.mark.parametrize("owns_recovery", [True, False])
+def test_only_own_interrupted_import_hands_retry_to_recovery(admission_context, monkeypatch, kind, owns_recovery):
+    app, projects, service, _ = admission_context
+
+    def fail(project_id, *args, **kwargs):
+        snapshot = {"job": {"state": "awaiting_recovery", "id": "interrupted",
+                            "project_id": project_id if owns_recovery else "another-song"}}
+        monkeypatch.setattr(projects, "get_active_processing_job_snapshot", lambda: snapshot)
+        raise RuntimeError("separation failed")
+
+    process = service.process_url if kind == "url" else service.process_separation
+    process.side_effect = fail
+    response = submit(app, kind)
+    assert response.status_code == 500
+    data = response.get_json()
+    assert data["project_id"] == process.call_args.args[0]
+    assert data.get("recovery_job_id") == ("interrupted" if owns_recovery else None)
+
+
 def test_failed_request_releases_admission(admission_context):
     app, _, service, _ = admission_context
     service.process_separation.side_effect = RuntimeError("failed")

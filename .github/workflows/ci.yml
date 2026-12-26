@@ -31,7 +31,7 @@ jobs:
       - run: npm run lint -- --max-warnings=0
       - run: npm test
       - run: npm run build
-      - run: node --test ../tests/engine.test.cjs
+      - run: node --test ../tests/engine.test.cjs ../tests/queue-close.test.cjs
 
   backend:
     name: Backend unit tests (CPU)

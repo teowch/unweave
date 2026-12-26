@@ -5,6 +5,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isElectron: true,
     integratedTitleBar: process.argv.includes('--integrated-title-bar'),
     setWindowTheme: (dark) => ipcRenderer.send('set-window-theme', dark),
+    onQueueClose: callback => {
+        const listener = () => callback();
+        ipcRenderer.on('queue-close-requested', listener);
+        ipcRenderer.send('queue-busy', true);
+        return () => {
+            ipcRenderer.removeListener('queue-close-requested', listener);
+            ipcRenderer.send('queue-busy', false);
+        };
+    },
+    respondToQueueClose: confirmed => ipcRenderer.send('queue-close-response', confirmed),
     platform: process.platform,
     backendUrl: state.address,
     isSetupRequired: state.required,

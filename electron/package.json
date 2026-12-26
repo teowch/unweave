@@ -26,6 +26,7 @@
             "main.js",
             "preload.js",
             "protocol.js",
+            "queue-close.js",
             "sidecar.js",
             "assets/icon.png"
         ],

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -103,11 +104,77 @@ function StoppedRow({ item, queue }) {
       <div className="queue-actions">
         {item.resultId && <button className="soft" onClick={() => navigate('/library/' + item.resultId)}>Open saved parts</button>}
         {item.state === 'error' && (
-          <button className="soft" onClick={() => queue.change(item.id, { state: 'waiting' })}>Retry</button>
+          <button className="soft" onClick={() => queue.change(item.id, { state: 'waiting', error: null })}>Retry</button>
         )}
         <button className="quiet-action" onClick={() => queue.change(item.id, null)}>Dismiss</button>
       </div>
     </li>
+  )
+}
+
+const resultLabels = {
+  vocal_instrumental: 'Vocals & instrumental',
+  lead_backing: 'Lead & backing vocals',
+  male_female: 'Male & female vocals',
+  male_female_secondary: 'Male & female vocals (alternate)',
+}
+
+function CompletionTime({ value }) {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  const now = new Date()
+  const today = date.toDateString() === now.toDateString()
+  const label = date.toLocaleString(undefined, {
+    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+    month: today ? undefined : 'short',
+    day: today ? undefined : 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return <time className="small tabular" dateTime={value} title={date.toLocaleString()}>{label}</time>
+}
+
+function CompletedList({ items, idle, clear }) {
+  const navigate = useNavigate()
+  const [showTracks, setShowTracks] = useState(false)
+  return (
+    <section aria-labelledby="completed-heading">
+      <div className="process-heading completed-heading flex">
+        <h3 id="completed-heading">Completed <span>{items.length}</span></h3>
+        <button className="push quiet-action" aria-expanded={showTracks} aria-controls="completed-list"
+          title="All tracks currently available in each song" onClick={() => setShowTracks(!showTracks)}>
+          {showTracks ? 'Hide tracks' : 'Show tracks'} <Icon name="down" size={14} />
+        </button>
+        <button className="quiet-action" onClick={clear} title="Keep songs in your library">Clear list</button>
+      </div>
+      <ul id="completed-list">
+        {items.map(({ jobId, song, additional, modules, finishedAt }, index) => {
+          const presets = modules.map((id) => resultLabels[id] || splitInfo({ id }).label)
+          const summary = [additional && 'Separate more', ...presets].filter(Boolean).join(' · ')
+          return (
+            <li key={jobId}>
+              <button
+                className={'track-card completed-song' + (index === 0 && idle ? ' job finished' : '')}
+                aria-label={'Open mix for ' + song.name}
+                aria-describedby={'result-' + jobId + (showTracks ? ' tracks-' + jobId : '')}
+                onClick={() => navigate('/library/' + song.id)}
+              >
+                <Cover song={song} />
+                <span className="result-info" id={'result-' + jobId}>
+                  <strong aria-hidden="true">{song.name}</strong>
+                  <CompletionTime value={finishedAt} />
+                  {summary && <span className="result-summary small">{summary}</span>}
+                </span>
+                <span className="result-tracks" id={'tracks-' + jobId} hidden={!showTracks}>
+                  <PartList stems={song.stems || []} size={15} />
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
@@ -129,7 +196,7 @@ export default function ProcessesView({ queue, songs, results, clear, error }) {
         </PageHeader>
         {error && <p role="alert">{error}</p>}
         {job ? (
-          <section aria-label="Separation" className="job">
+          <section aria-label="Separation" className="job active-job">
             <Cover song={songs.find((song) => song.id === job.projectId)
               || { id: job.projectId, name: job.projectName, original: job.original }} />
             <CurrentProcessing job={job} modules={queue.running?.modules} key={queue.running?.id || job.jobId} />
@@ -157,33 +224,7 @@ export default function ProcessesView({ queue, songs, results, clear, error }) {
             </ul>
           </section>
         )}
-        {completed.length > 0 && (
-          <section>
-            <div className="process-heading flex">
-              <h3>Completed <span>{completed.length}</span></h3>
-              <button className="push quiet-action" onClick={clear} title="Keep songs in your library">Clear list</button>
-            </div>
-            {completed.map(({ jobId, song, additional, modules }, index) => {
-              const featured = index === 0 && !job
-              return (
-                <button
-                  key={jobId}
-                  className={'track-card completed-song ' + (featured ? 'job finished' : 'queue-entry')}
-                  aria-label={'Open mix for ' + song.name}
-                  aria-describedby={'result-' + jobId}
-                  onClick={() => navigate('/library/' + song.id)}
-                >
-                  <Cover song={song} />
-                  <span className="job-info">
-                    <strong>{song.name}</strong>
-                    <span className="small" id={'result-' + jobId}>{description(modules, additional)}</span>
-                    {featured && <PartList stems={song.stems} />}
-                  </span>
-                </button>
-              )
-            })}
-          </section>
-        )}
+        {completed.length > 0 && <CompletedList items={completed} idle={!job} clear={clear} />}
       </section>
     </div>
   )

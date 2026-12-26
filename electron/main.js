@@ -4,6 +4,7 @@ const config = require('./config');
 const sidecar = require('./sidecar');
 const { registerProtocol, registerScheme } = require('./protocol');
 const setup = require('./first-run-setup');
+const { guardQueueClose } = require('./queue-close');
 
 // Keep the installed app's Chromium cache and preferences independent of development.
 // Tests can still supply their own isolated profile.
@@ -83,6 +84,7 @@ function createWindow() {
     });
 
     if (integratedTitleBar) mainWindow.setMenu(null);
+    guardQueueClose(mainWindow, () => app.quit());
 
     mainWindow.webContents.on('will-navigate', event => event.preventDefault());
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -136,7 +138,8 @@ app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
+// A window can still veto before-quit while separations are in progress.
+app.on('will-quit', () => {
     setup.cancel();
     void sidecar.shutdown();
 });

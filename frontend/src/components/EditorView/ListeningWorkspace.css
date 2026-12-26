@@ -7,10 +7,8 @@
   display:flex;align-items:center;gap:4px;min-width:0;
 }
 .studio .part-label {flex:1;min-width:0}
-.studio .part-label .pname {min-height:26px;overflow-wrap:anywhere}
-.studio .part-label:has(.source-picker) .pname {min-height:21px}
-.studio .part-label:has(.source-picker) .glyph {height:20px}
-.studio .pname .glyph {flex:none}
+.studio .part-label .pname {overflow-wrap:anywhere}
+.studio .part-identity .glyph {flex:none;margin-inline-end:7px}
 .studio .stem-name {display:flex;align-items:center;gap:6px;min-width:0}
 .studio .stem-lock {flex:none;color:var(--sub)}
 .studio button.stem-options {
@@ -27,8 +25,8 @@
   .studio.workspace .mixer {--name:clamp(168px,18cqw,190px)}
 }
 @container (max-width:1160px) {
-  .studio .stem-row .pname {font-size:13px;gap:6px}
-  .studio .stem-row .glyph {width:22px}
+  .studio .stem-row .pname {font-size:13px}
+  .studio .stem-row .glyph {width:22px;margin-inline-end:2px}
 }
 @container (max-width:590px) {
   .studio .stem-options::after {display:none}

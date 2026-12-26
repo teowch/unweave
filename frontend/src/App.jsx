@@ -63,6 +63,7 @@ const normalizeActiveJobSnapshot = (snapshot) => {
     projectId: snapshot.job.project_id,
     projectName: snapshot.project?.name || snapshot.job.source_name || 'Untitled Project',
     state: snapshot.job.state,
+    finishedAt: snapshot.job.finished_at,
     canSafeResume: Boolean(recovery.canSafeResume),
     canRerunFromSource: Boolean(recovery.canRerunFromSource),
     recoveryMode: recovery.recoveryMode || 'discard_only',
@@ -300,7 +301,7 @@ function App() {
     }
   }, [])
 
-  const subscribeToActiveJob = useCallback((projectId) => {
+  const subscribeToActiveJob = useCallback((projectId, onProjectAssigned) => {
     if (!projectId) {
       closeActiveSse()
       return
@@ -320,6 +321,7 @@ function App() {
           return
         }
 
+        onProjectAssigned?.(data.new_id)
         if (hydrateActiveProcessingRef.current) {
           await hydrateActiveProcessingRef.current(data.new_id)
         }
@@ -497,10 +499,13 @@ function App() {
 
       // Acknowledging a result frees the engine. Keep a short list of links
       // separately, without retaining source paths, URLs or song names.
-      const { jobId, projectId, additional, steps } = completedJob
+      const { jobId, projectId, additional, steps, finishedAt } = completedJob
       const modules = steps.filter((step) => step.kind === 'module').map((step) => step.id)
-      setResults((old) => old[0]?.jobId === jobId ? old :
-        [{ jobId, projectId, additional, modules }, ...old.filter((item) => item.jobId !== jobId)].slice(0, 25))
+      setResults((old) => {
+        if (old[0]?.jobId === jobId && old[0]?.finishedAt === finishedAt) return old
+        const result = { jobId, projectId, additional, modules, finishedAt }
+        return [result, ...old.filter((item) => item.jobId !== jobId)].slice(0, 25)
+      })
       setLastCompletedJob(completedJob)
       setCompletedJob(null)
     }, 0)
@@ -520,55 +525,9 @@ function App() {
     if (titleBar) titleBar.inert = isRecoveryGateOpen
   }, [isRecoveryGateOpen])
 
-  const handleProcessingStarted = useCallback(async (startPayload = null) => {
-    const snapshot = startPayload?.job ? startPayload : null
-    const expectedProjectId = typeof startPayload === 'string'
-      ? startPayload
-      : startPayload?.projectId || null
-    const normalized = normalizeActiveJobSnapshot(snapshot)
-
-    if (normalized) {
-      setLastCompletedJob(null)
-      setCompletedJob(null)
-      setRecoveryJob(null)
-      setRecoveryError(null)
-      setIsConfirmingDiscard(false)
-      setProcessingRefreshError(null)
-      activeJobRef.current = normalized
-      setActiveJob(normalized)
-      subscribeToActiveJob(normalized.projectId)
-      return normalized
-    }
-
-    if (typeof startPayload === 'string' && expectedProjectId) {
-      setLastCompletedJob(null)
-      setCompletedJob(null)
-      setRecoveryJob(null)
-      setRecoveryError(null)
-      setIsConfirmingDiscard(false)
-      setProcessingRefreshError(null)
-      subscribeToActiveJob(expectedProjectId)
-      const hydrated = await hydrateActiveProcessing(null, { preserveSubscriptionOnEmpty: true })
-      if (hydrated) {
-        setLastCompletedJob(null)
-        setCompletedJob(null)
-        setProcessingRefreshError(null)
-      }
-      return hydrated
-    }
-
-    const hydrated = await hydrateActiveProcessing(expectedProjectId)
-    if (hydrated) {
-      setLastCompletedJob(null)
-      setCompletedJob(null)
-      if (!RECOVERY_STATES.has(hydrated.state)) {
-        setRecoveryJob(null)
-      }
-      setRecoveryError(null)
-      setIsConfirmingDiscard(false)
-      setProcessingRefreshError(null)
-    }
-    return hydrated
+  const handleProcessingStarted = useCallback((projectId, onProjectAssigned) => {
+    subscribeToActiveJob(projectId, onProjectAssigned)
+    return hydrateActiveProcessing(null, { preserveSubscriptionOnEmpty: true })
   }, [hydrateActiveProcessing, subscribeToActiveJob])
 
   const acknowledgeFinishedJob = useCallback(async (job) => {
@@ -721,7 +680,8 @@ function App() {
   return (
     <ContextMenuProvider>
       <div className="app-container">
-        <Header queue={queue} path={sourcePath} settingsOpen={settingsOpen} onSettings={toggleSettings} disabled={navigationLocked} />
+        <Header queue={queue} path={sourcePath} settingsOpen={settingsOpen} onSettings={toggleSettings}
+          disabled={navigationLocked} recovering={!!recoveryPendingAction && recoveryPendingAction !== 'discard'} />
         <main
           className={`main-content ${isRecoveryGateOpen ? 'main-content--locked' : ''}`}
           data-processing-state={hasGlobalProcessingState ? 'active' : 'idle'}
