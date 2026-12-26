@@ -1,0 +1,120 @@
+.studio select, .studio .select-display {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--top);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color .12s, color .12s, border-color .12s;
+}
+.studio select:disabled {cursor: default}
+.studio select:where(:enabled):hover,
+.studio .select-display:has(select:where(:enabled):hover) {background-color: var(--weak)}
+.studio select:focus-visible,
+.studio .select-display:has(select:focus-visible) {
+  outline: 1px solid var(--tone, var(--ac));
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone, var(--ac)) 14%, transparent);
+}
+.studio select:open,
+.studio .select-display:has(select:open) {
+  outline: none;
+  box-shadow: none;
+  color: var(--ac);
+  border-color: transparent;
+  background-color: var(--tint);
+}
+.studio .select-with-icon, .studio .select-display {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.studio .select-with-icon {color: var(--sub)}
+.studio .select-with-icon > svg {position: absolute; left: 10px; pointer-events: none}
+.studio .select-with-icon select {padding-inline-start: 32px}
+.studio .select-with-icon:has(select:open) {color: var(--ac)}
+
+/* The select covers the entire displayed value, including the chevron. */
+.studio .select-display {gap: 8px}
+.studio .select-display > span {overflow: hidden; text-overflow: ellipsis}
+.studio .select-display:has(select:disabled) {opacity: .6}
+.studio .select-display:has(select:open) svg {transform: rotate(180deg)}
+.studio .select-display select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  opacity: 0;
+  font: inherit;
+}
+
+/* Retain the system picker where customizable selects are unavailable. */
+@supports (appearance: base-select) {
+  .studio select, .studio select::picker(select) {appearance: base-select}
+  .studio select {align-items: center; gap: 10px}
+  .studio select::picker-icon {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-inline-start: auto;
+    border: solid var(--sub);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform .15s;
+  }
+  .studio select:open::picker-icon {
+    border-color: currentColor;
+    transform: translateY(2px) rotate(225deg);
+  }
+  .studio select::picker(select) {
+    width: max-content;
+    min-width: 174px;
+    max-width: calc(100vw - 24px);
+    margin-block: 5px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--top);
+    color: var(--ink);
+    box-shadow: 0 8px 24px light-dark(#16162c20, #0006);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    overscroll-behavior: contain;
+  }
+  .studio select option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 7px 11px;
+    border-radius: 7px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .studio select option:is(:hover, :focus-visible) {background: var(--weak)}
+  .studio select option:checked {color: var(--ac); background: var(--tint)}
+  .studio select option:focus-visible {outline: 2px solid transparent; outline-offset: -2px}
+  .studio select option::checkmark {
+    content: "";
+    flex: none;
+    width: 10px;
+    height: 5px;
+    border: solid currentColor;
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}
+
+@media (pointer: coarse) {
+  .studio select, .studio .select-display, .studio select option {min-height: 44px}
+}

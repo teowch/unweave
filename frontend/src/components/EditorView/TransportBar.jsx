@@ -170,7 +170,7 @@ export default function TransportBar({
               Loop
             </button>
             <label
-              className={'speed' + (speed === 1 ? '' : ' changed')}
+              className={'select-with-icon speed' + (speed === 1 ? '' : ' changed')}
               title="Playback speed · Keeps the same pitch"
             >
               <Icon name="speed" size={16} />
@@ -185,7 +185,6 @@ export default function TransportBar({
                   </option>
                 ))}
               </select>
-              <Icon name="down" size={13} />
             </label>
           </div>
         )}

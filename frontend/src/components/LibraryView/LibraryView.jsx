@@ -241,7 +241,7 @@ export default function LibraryView({ items: available, view, setView, refresh, 
     >
       <DndContext sensors={sensors} collisionDetection={libraryCollisions} onDragEnd={drop}
         onDragStart={({ active }) => setDrag(active.data.current)} onDragCancel={() => setDrag(null)}>
-        <CollectionSidebar groups={groups} current={group.id} onChoose={choose} handlers={collectionHandlers}
+        <CollectionSidebar groups={groups} current={group} onChoose={choose} handlers={collectionHandlers}
           onMove={saving ? undefined : library.move}
           onAction={(mode, target) => openDialog(mode, { target })}
           onCreate={() => openDialog('create')} ready={!!collections} failed={failed} retry={library.retry} />
@@ -312,7 +312,7 @@ export default function LibraryView({ items: available, view, setView, refresh, 
                   ) : (
                     <>
                       <h3>{search.trim() ? 'Search results' : last ? 'Other songs' : 'Songs'} <span className="small tabular">{rows.length}</span></h3>
-                      <label className="sort-songs">
+                      <label className="select-with-icon sort-songs">
                         <Icon name="sort" size={16} />
                         <select aria-label="Sort songs" value={sort} onChange={e => setView({ ...view, sort: e.target.value })}>
                           {custom && <option value="order">Set order</option>}

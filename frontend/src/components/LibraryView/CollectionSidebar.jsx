@@ -3,6 +3,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { ALL, FAVORITES } from '../../services/library'
 import Cover from '../common/Cover'
 import Icon from '../common/Icon'
+import SelectDisplay from '../common/SelectDisplay'
 
 export function CollectionArt({ group }) {
   if (group.id === ALL) return <Icon name="music" />
@@ -17,6 +18,7 @@ export function CollectionArt({ group }) {
 }
 
 const collectionKey = group => 'collection:' + group.id
+const collectionLabel = group => `${group.name} (${group.songs.length})`
 
 function SidebarItem({ group, current, onChoose, handlers, onAction, songCount, onMove }) {
   const { isOver, setNodeRef, listeners, isDragging, transform, transition, active } = useSortable({
@@ -79,7 +81,7 @@ export default function CollectionSidebar({ groups, current, onChoose, onCreate,
   const pinned = groups.filter(g => g.id === ALL || g.id === FAVORITES)
   const custom = groups.filter(g => g.id !== ALL && g.id !== FAVORITES)
   const item = (group, index) => (
-    <SidebarItem key={group.id} group={group} current={group.id === current} onChoose={onChoose}
+    <SidebarItem key={group.id} group={group} current={group.id === current.id} onChoose={onChoose}
       handlers={handlers} onAction={onAction} songCount={groups[0].songs.length}
       onMove={onMove && custom.length > 1 && index >= 0 ? offset => {
         const neighbor = custom[index + offset]
@@ -103,9 +105,10 @@ export default function CollectionSidebar({ groups, current, onChoose, onCreate,
         )}
       </nav>
       <div className="compact-groups">
-        <select aria-label="View collection" value={current} onChange={e => onChoose(e.target.value)}>
-          {groups.map(group => <option key={group.id} value={group.id}>{group.name} ({group.songs.length})</option>)}
-        </select>
+        <SelectDisplay className="collection-picker" display={collectionLabel(current)} title={current.name}
+          aria-label="View collection" value={current.id} onChange={e => onChoose(e.target.value)}>
+          {groups.map(group => <option key={group.id} value={group.id}>{collectionLabel(group)}</option>)}
+        </SelectDisplay>
         {create}
       </div>
       {failed && (

@@ -1,3 +1,5 @@
+@import './select.css';
+
 .studio {
   --base:light-dark(#fcfcfe,#15161b); --top:light-dark(#fff,#1b1c23); --stage:light-dark(#f3f3fa,#1d1e27);
   --ink:light-dark(#1d1c29,#f5f4fc); --sub:light-dark(#605f72,#abaabb); --line:light-dark(#e4e3ec,#33343e);
@@ -140,13 +142,8 @@
 .studio .timeline {min-width:0;position:relative;margin:0 3px}
 .studio .ticks {display:flex;align-items:center; justify-content:space-between; font-size:11px; color:var(--sub);
   padding-top:6px; font-variant-numeric:tabular-nums}
-.studio .speed {position:relative;display:inline-flex;align-items:center;color:var(--sub)}
-.studio .speed select {appearance:none;background:var(--top);border-radius:8px;border:1px solid var(--line);min-height:34px;
-  width:99px;font:550 13px/1.3 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);padding:0 18px 0 31px}
-.studio .speed select:hover {background:var(--weak)}
-.studio .speed select:focus-visible {outline:2px solid var(--ac);outline-offset:2px}
-.studio .speed svg {position:absolute;pointer-events:none;left:10px}
-.studio .speed svg:last-child {left:auto;right:7px}
+.studio .speed select {width:99px;font-variant-numeric:tabular-nums;font-weight:550}
+.studio .speed select::picker(select) {min-width:108px}
 .studio .speed.changed, .studio .speed.changed select {color:var(--ac)}
 .studio .speed.changed select {background:var(--tint);border-color:transparent}
 .studio .wave {height:68px; position:relative; background:repeating-linear-gradient(90deg,var(--line) 0px,var(--line) 1px, transparent 1px,transparent 12.5%)}
@@ -443,7 +440,7 @@
 @media(pointer:coarse) {
   .studio .mouse-tip {display:none}
   .studio .touch-tip {display:inline}
-  .studio button, .studio .switch button, .studio .ms button, .studio .speed select,
+  .studio button, .studio .switch button, .studio .ms button,
   .studio .mixer-bar .reset-mix, .studio .mixer-bar .mix-state button {min-height:44px}
   .studio .playset .icon, .studio .back-link, .studio .transport .master button {min-width:44px}
   .studio .playset .play {width:44px}
@@ -481,8 +478,8 @@
 @container (max-width:650px) {
   .studio .mixer-bar .reset-mix {padding-inline:6px}
   .studio .loop-tools {margin-left:0;gap:7px}
-  .studio .speed select {width:76px;padding:0 19px 0 10px}
-  .studio .speed svg:first-child {display:none}
+  .studio .speed select {width:76px;padding-inline-start:10px}
+  .studio .speed svg {display:none}
   .studio .loop-tools button {gap:5px;padding-inline:9px}
   .studio .console .transport {gap:7px}
 }
@@ -510,8 +507,8 @@
   .studio .mixer-bar .reset-mix {min-height:44px}
   @container (max-width:700px) {
     .studio .loop-tools {margin-left:0;gap:6px}
-    .studio .loop-tools .speed select {width:76px;padding:0 18px 0 9px}
-    .studio .loop-tools .speed svg:first-child {display:none}
+    .studio .loop-tools .speed select {width:76px;padding-inline-start:10px}
+    .studio .loop-tools .speed svg {display:none}
     .studio .console .transport {gap:5px}
   }
   @container (max-width:650px) {

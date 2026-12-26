@@ -78,16 +78,24 @@
 .songs-page .list-head button {font-size:13px;padding:0 8px;color:var(--sub);font-weight:500}
 .songs-page .list-head button.assign-songs {color:var(--ac);font-weight:600}
 .songs-page .list-head button.assign-songs[aria-expanded=true] {background:var(--tint)}
-.songs-page .sort-songs {display:flex;align-items:center;gap:3px;color:var(--sub);margin-right:4px}
-.songs-page select {color:inherit;font:inherit;background:var(--base);font-size:13px;border:0;min-height:34px}
-.songs-page select:focus-visible {outline:2px solid var(--ac);outline-offset:1px;border-radius:5px}
+.songs-page .sort-songs select {field-sizing:content}
+.songs-page .sort-songs select::picker(select) {position-area:bottom span-left}
 .songs-page .track-card .art {pointer-events:none}
+.songs-page .track-card:focus-visible {outline:2px solid transparent;outline-offset:-2px}
+.songs-page .track-card:focus-visible strong {color:var(--ac);text-decoration:underline;text-underline-offset:3px}
 .songs-page .library-row {display:flex;align-items:center;gap:4px;position:relative;border-bottom:1px solid var(--line)}
-.songs-page .library-row:hover {background:color-mix(in srgb,var(--weak) 60%,var(--base))}
-.songs-page .library-row[data-picked] {background:var(--tint)}
+.songs-page .library :is(.list-head,.library-row):has(+ .library-row:is(:hover,[data-picked])) {border-bottom-color:transparent}
+.songs-page .library-row:is(:hover,[data-picked]) {
+  background-clip:padding-box;border-color:transparent;border-radius:10px;
+}
+.songs-page .library-row:hover {background-color:color-mix(in srgb,var(--weak) 60%,var(--base))}
+.songs-page .library-row[data-picked] {background-color:var(--tint)}
+.songs-page .library-row[data-picked] + .library-row[data-picked] {border-top-left-radius:3px;border-top-right-radius:3px}
+.songs-page .library-row[data-picked]:has(+ .library-row[data-picked]) {border-bottom-left-radius:3px;border-bottom-right-radius:3px}
 .songs-page [data-picked] .track-card:not(:disabled) {cursor:grab;touch-action:pan-y}
 .songs-page [data-picked] .track-card:active {cursor:grabbing}
 .songs-page .library-row .songline {flex:1;align-self:stretch;min-width:0;min-height:57px;gap:12px;border:0;padding:7px 6px}
+.songs-page .library-row .songline[aria-pressed] {padding-inline-start:10px}
 .songs-page .library-row .songline:not(:disabled):hover {background:transparent}
 .songs-page .library-row .songline strong {font-size:14px;margin-bottom:2px}
 .songs-page .library-row .songline .art {height:39px;width:39px}
@@ -102,7 +110,7 @@
 }
 .songs-page .resume-wrap .favorite-song {position:absolute;top:8px;right:10px}
 .songs-page .resume-wrap .song-check {position:absolute;top:17px;right:19px}
-.songs-page .resume-wrap[data-picked] .resume {background:var(--tint);border-color:var(--ac)}
+.songs-page .resume-wrap[data-picked] .resume {background:var(--tint);border-color:transparent}
 .songs-page .resume .resume-title {padding-right:34px}
 .songs-page .song-hint {margin:16px 0 0}
 .songs-page .song-check {
@@ -146,11 +154,12 @@
   .songs-page .collection-sidebar {position:absolute;top:0;left:0;width:100%;padding:10px 14px;border:0;z-index:1;background:var(--top)}
   .songs-page .collection-sidebar nav,.songs-page .drag-hint {display:none}
   .songs-page .compact-groups {display:flex;align-items:center;gap:8px}
-  .songs-page .compact-groups select {flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:0 8px}
+  .songs-page .collection-picker {flex:1;justify-content:space-between;background:var(--base)}
+  .songs-page .collection-picker select::picker(select) {width:anchor-size(width)}
   .songs-page .library {margin-top:54px;padding-inline:14px}
   .songs-page:has(.collection-error) .library {margin-top:110px}
   .songs-page .library .list-head button {padding:0 4px;font-size:12px}
-  .songs-page .sort-songs select {font-size:12px}
+  .songs-page .sort-songs select {padding-inline-start:9px;font-size:12px}
   .songs-page .sort-songs svg {display:none}
   .songs-page .library-row .songline {gap:7px}
 }
@@ -158,7 +167,7 @@
   .songs-page .collection-grip {display:grid}
   .songs-page .collection-count:has(.collection-grip) > span:first-child {visibility:hidden}
   .songs-page .icon,.songs-page .list-head button,.songs-page .collection-link {min-height:44px;min-width:44px}
-  .songs-page .song-search,.songs-page select {min-height:44px}
+  .songs-page .song-search {min-height:44px}
   .songs-page .song-search input {font-size:16px}
   @container (max-width:655px) {
     .songs-page .library {margin-top:64px}
