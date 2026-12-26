@@ -44,6 +44,7 @@ async function launch(first, interrupt = false) {
         await page.waitForLoadState();
         assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
         assert.equal(await app.evaluate(({ app }) => app.getName()), require('../electron/package.json').name);
+        assert.equal(await app.evaluate(({ app }) => app.getVersion()), require('../electron/package.json').version);
         assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
         const button = name => page.getByRole('button', { name, exact: true });
         const choose = page.locator('input[name="device"][value="' + device + '"]');
@@ -148,9 +149,24 @@ async function launch(first, interrupt = false) {
         if (first) {
             await page.getByLabel('Drums volume').fill('0.64');
             await page.getByRole('link', { name: 'Songs' }).click();
+            await button('Add to favorites · ' + song.name).click();
+            await expect(button('Remove from favorites · ' + song.name)).toBeVisible();
+            await button('New collection').click();
+            await page.getByLabel('Collection name').fill('Practice set');
+            await button('Create').click();
+            await button('Add songs').click();
+            await page.getByRole('dialog').getByRole('button', { name: song.name, exact: true }).click();
+            await button('Add 1 song').click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await expect(button('Open mix for ' + song.name)).toBeVisible();
         } else if (!existing) {
             await expect(page.getByLabel('Drums volume')).toHaveValue('0.64');
             console.log('PASS saved mixer session and light mode in the packaged app');
+            await page.getByRole('link', { name: 'Songs' }).click();
+            await page.getByRole('button', { name: /^Practice set/ }).click();
+            await expect(page.getByRole('heading', { name: 'Practice set' })).toBeVisible();
+            await expect(button('Remove from favorites · ' + song.name)).toBeVisible();
+            console.log('PASS favorites and collection membership survived relaunch');
         }
         console.log('PASS WAV export and six loaded audio tracks');
         console.log('PASS', first ? 'first separation' : 'relaunch', history[0].stems.length);

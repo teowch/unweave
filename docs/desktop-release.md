@@ -1,12 +1,31 @@
-# Unweave Studio 0.2.0 beta 2
+# Unweave Studio 0.2.0 beta 3
+
+Download [beta 3 and SHA256SUMS.txt](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.3). Both packages are unsigned. Compare the digest of your download with the corresponding line in the checksum file before installing.
+
+## What's new in beta 3
+
+- Save songs to **Favorites**, make ordered collections and move several songs at once. [Learn how to organize songs](ui-redesign.md#favorites-and-collections).
+- If a YouTube import needs verification, open **Processes → Stopped**. You can [sign in using a temporary browser window or use an audio file](ui-redesign.md#when-a-link-needs-verification) without losing the title and separation choices. For YouTube links, install Node.js 22+ or Deno 2.3+ on your system path. Browser protections or YouTube may still prevent an import.
+- The experimental Apple Silicon package includes a native resampling library. It recommends CPU, caps PyTorch CPU threads and GPU allocations, and releases the model after each pass.
+
+## Installing on Apple Silicon
+
+1. Download `Unweave-0.2.0-beta.3-mac-arm64.dmg` for an Apple Silicon Mac. In the download directory, run `shasum -a 256 Unweave-0.2.0-beta.3-mac-arm64.dmg` to check the digest.
+2. Install FFmpeg and ffprobe. With Homebrew, run `brew install ffmpeg`. The app also checks `/opt/homebrew/bin` and `/usr/local/bin` for these tools. Python, the engine and libsamplerate are included.
+3. Open the DMG, drag **Unweave Studio** to **Applications** and launch it there. The app is not notarized and macOS may block it.
+4. Choose **CPU → Start engine**. Try a short local recording with **Six parts** first. The model downloads on first use. Apple GPU acceleration shares memory with other applications and is experimental.
+
+Back up `~/Library/Application Support/unweave-studio/` with the app closed before upgrading. For device settings and local logs see [Mac diagnostics](#apple-silicon).
 
 ## Installing on Windows x64
 
-Download the [Windows beta](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.2). The installer is unsigned. Compare its SHA-256 digest with the release checksum before running it. The installer is per user. No system Python, pip, CUDA toolkit or administrator access is required for the app. Graphics drivers are a separate prerequisite.
+Download `Unweave-0.2.0-beta.3-windows-x64.exe`. In the download directory, run `Get-FileHash .\Unweave-0.2.0-beta.3-windows-x64.exe -Algorithm SHA256` in PowerShell to check the digest. The installer is per user. No system Python, pip, CUDA toolkit or administrator access is required for the app. Graphics drivers are a separate prerequisite.
 
 The beta uses its own installation directory and library. Keep your alpha installation and back up its library before uninstalling it. This beta does not automatically import the alpha library. The app stores songs, models and engines under the Electron user data directory, normally `%APPDATA%\unweave-studio`. To back up your work, close the app and copy the profile, including the hidden `Library/.unweave/` database directory. The `Library` folder holds the recordings and project metadata. Saved mixes and preferences live elsewhere in the profile.
 
-### What's new in beta 2
+### Upgrading from an earlier Windows beta
+
+Beta 3 uses the same profile as betas 1 and 2. If you are upgrading from beta 1, these changes from beta 2 also apply.
 
 - The uninstaller keeps the current account’s profile by default. Confirming removal twice deletes the local song library, mixes, settings, engines and models. Original files outside the profile are unaffected. Upgrades and ordinary silent uninstalls preserve the profile.
 - Setup marks a compatible GPU as **Recommended**. Expand **Details** to see which package is downloading or installing and how many packages passed verification.
@@ -18,7 +37,7 @@ The beta uses its own installation directory and library. Keep your alpha instal
 
 ### Download and disk budget
 
-All sizes below use decimal units. The Windows beta 2 installer is about 133 MB. It contains Electron, the renderer, the backend and a standalone Python 3.12.16 interpreter. The unpacked application occupies about 414 MB.
+All sizes below use decimal units. The Windows beta 3 installer is about 133 MB. It contains Electron, the renderer, the backend and a standalone Python 3.12.16 interpreter. The unpacked application occupies about 414 MB.
 
 | Choice | Engine download | Allow during setup | Total download through first six-part separation |
 | --- | ---: | ---: | ---: |
@@ -84,15 +103,25 @@ node tests/install-interruption.cjs $installer.FullName $nsis $plugins
 node tests/uninstall-smoke.cjs (Split-Path $exe) $nsis
 ```
 
-For release qualification also run against the payload extracted from the NSIS installer. Check cancellation, retry, preflight, device reporting, separation, six loaded mix tracks, WAV export and relaunch. The CUDA qualification machine used an NVIDIA GeForce RTX 5070 with driver 617.42. All six model paths were exercised using short non-musical input. These are functional checks. Listening quality, long tracks, other GPU generations and low-memory systems need additional testing.
+For release qualification also run against the payload extracted from the NSIS installer. Check cancellation, retry, preflight, device reporting, separation, six loaded mix tracks, WAV export and relaunch. The smoke test checks that the mix, theme, favorite and collection survive a restart.
+
+Run the [catalog check](../tests/release-models.py) with the packaged interpreter. Set `$resources` to the extracted app’s `resources` directory and `$profile` to the test profile printed by the CPU or CUDA smoke test. Pass `--cache` with a model directory to reuse files that match the pinned sizes and digests. Otherwise expect about 2.75 GB of downloads.
+
+```powershell
+& "$resources/python/python.exe" -I -B -u tests/release-models.py $resources --profile $profile
+```
+
+The catalog check runs each model in one process using short synthetic noise. Each vocal split uses the previous vocal output. The check verifies the expected tracks, sample rate, finite audio samples and release of the model instance. Listening quality, long tracks, other GPU generations and low-memory systems need additional testing.
 
 ### Native qualification builds
 
-The [native build script](../scripts/build-native.sh) runs on the target platform. These experimental packages include the Python libraries at build time and need system FFmpeg and ffprobe at runtime. The Windows size estimates apply only to the Windows installer. The beta ships no Mac or Linux binaries.
+The [native build script](../scripts/build-native.sh) runs on the target platform. These experimental packages include the Python libraries at build time and need system FFmpeg and ffprobe at runtime. The Windows size estimates apply only to the Windows installer. Beta 3 includes an Apple Silicon DMG. Linux builds are available from source.
 
 Use Node.js 24, npm and native build tools. Install the [three npm dependency sets](../README.md#development-setup) first. Run the commands below from the repository root.
 
 #### Apple Silicon
+
+The [Apple Silicon workflow](../.github/workflows/apple-silicon.yml) runs on pushes to `ci/apple-silicon` and `release/v*`. It verifies the DMG, copies the app from it and tests the installed copy on CPU and on MPS when available. Release branches also run the catalog check on CPU. Download the DMG and checksum from the artifact named with the commit SHA.
 
 Build in a native arm64 shell. Install FFmpeg, libsamplerate and Apple's command line tools, including `lipo`. With Homebrew, run the following commands.
 

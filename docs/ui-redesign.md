@@ -4,7 +4,7 @@ Start in **Songs**. For a first mix, choose **Add song → Use demo**. *Night Dr
 
 [Organize songs](#songs) · [Add a song](#add-song) · [Manage the queue](#processes-and-recovery) · [Mix and export](#listening-and-export) · [Settings](#identity-and-preferences)
 
-This guide covers the current source tree. Collections and one-time YouTube verification are newer than the [Windows beta](desktop-release.md). Some screenshots show earlier layouts.
+This guide covers [beta 3 for Windows x64 and Apple Silicon](desktop-release.md). Some screenshots show earlier layouts.
 
 ## Desktop navigation
 
@@ -62,7 +62,11 @@ Your preset determines which instruments open in the mixer. [This example](scree
 
 ### When a link needs verification
 
-If YouTube asks for sign-in, open **Processes → Stopped**. Choose **Use audio file** to keep your title and separation choices and supply a local recording. **Retry** tries the link again without cookies.
+If YouTube asks for sign-in, open **Processes → Stopped**. For a direct video link in the desktop app, choose **Sign in to YouTube** and pick an available browser. Unweave opens YouTube in a new, temporary Firefox, Chrome or Edge profile. Sign in on YouTube, then close that window to retry once. On macOS, quit the temporary browser instance if closing its window leaves it running.
+
+Use that window only for YouTube. The downloader reads cookies from the temporary profile and discards other domains before downloading. Unweave removes the profile after the download attempt. If you cancel, close the window to finish cleanup. Your usual browser profile stays separate. [yt-dlp warns that YouTube may restrict accounts](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
+
+If the browser protects its session or YouTube still requires verification, choose **Use audio file** to keep your title and separation choices with a local recording. **Retry** tries the link again without cookies.
 
 With a local engine, **Retry with cookies** lets you select your own Netscape-format YouTube `cookies.txt` for one attempt. The app reads files up to 1 MiB, filters out other sites and sends only YouTube entries to the local engine. The engine uses them in memory for that download. Keep the file private. Using your account this way may lead to YouTube restrictions.
 

@@ -2,13 +2,16 @@
 
 Unweave separates a recording into tracks you can mix, loop and export on your computer. Mute the guitar to practise with the band, compare your mix with the original or take individual tracks into another audio editor.
 
-[Download the Windows x64 beta](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.2) · [Installation and disk space](docs/desktop-release.md) · [User guide](docs/ui-redesign.md) · [Run from source](#development-setup)
+[Download for Windows x64 or Apple Silicon](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.3) · [Installation and disk space](docs/desktop-release.md) · [User guide](docs/ui-redesign.md) · [Run from source](#development-setup)
 
 ![Unweave mixer with the Night Drive demo](docs/screenshots/studio/mix.png)
 
-## Windows beta
+## Unweave Studio 0.2.0 beta 3
 
-The unsigned **0.2.0 beta 2** installer (133 MB) includes Python. On first launch, choose CPU (399 MB) or, on a compatible NVIDIA system, CUDA (3.16 GB). The beta uses a separate library from the alpha. See the [release guide](docs/desktop-release.md) for checksums, driver requirements and backup instructions.
+- **Windows x64** · The installer includes Python. On first launch, choose CPU (399 MB) or, on a compatible NVIDIA system, CUDA (3.16 GB).
+- **Apple Silicon** · The experimental DMG includes Python and the engine. [Install FFmpeg](docs/desktop-release.md#installing-on-apple-silicon) first and start with the recommended CPU setting. Apple GPU acceleration is experimental.
+
+Both downloads are unsigned. Check the SHA-256 digest against the release checksum file. The beta uses a separate library from the alpha. See the [release guide](docs/desktop-release.md) for driver requirements and backup instructions.
 
 Models download on first use. Once the engine and models are installed, you can separate local files offline. Importing a link requires a network connection and depends on the source website.
 
@@ -19,7 +22,7 @@ Models download on first use. Once the engine and models are installed, you can 
 3. In **Processes**, open the song under **Completed**. Mute a track, set a **Loop** and switch between **My mix** and **Original**.
 4. Open **Export**. Choose **My mix · WAV** for one stereo file with your changes or **Separate stems · ZIP** for individual tracks without mix changes.
 
-The user guide follows the current source tree. [Favorites and ordered collections](docs/ui-redesign.md#favorites-and-collections) and [one-time YouTube verification](docs/ui-redesign.md#when-a-link-needs-verification) are newer than the Windows beta.
+See the user guide for [Favorites and ordered collections](docs/ui-redesign.md#favorites-and-collections) and [one-time YouTube verification](docs/ui-redesign.md#when-a-link-needs-verification).
 
 ## Repository guide
 
