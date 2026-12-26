@@ -42,7 +42,7 @@ export function useSeparationQueue({ latest, active, finished, blocked, dismiss,
         assignedId ??= next.projectId
         if (next.projectId) await runModules(next.projectId, next.modules)
         else if (next.file) await processFile(next.file, next.modules, next.id, next.name)
-        else await processUrl(next.url, next.modules, next.id, next.name)
+        else await processUrl(next.url, next.modules, next.id, next.name, next.cookieFile, next.youtubeBrowser)
         await hydrate()
         await refresh()
         change(next.id, null)
@@ -52,7 +52,8 @@ export function useSeparationQueue({ latest, active, finished, blocked, dismiss,
           change(next.id, { state: 'waiting' })
         } else {
           await refresh()
-          change(next.id, stoppedRequest(assignedId, error, snapshot))
+          const stopped = stoppedRequest(assignedId, error, snapshot)
+          change(next.id, stopped && { ...stopped, cookieFile: undefined, youtubeBrowser: undefined })
         }
       } finally {
         owner.current = null

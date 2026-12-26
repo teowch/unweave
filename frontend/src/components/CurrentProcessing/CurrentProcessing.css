@@ -49,6 +49,28 @@
 .studio.processes .job-info .small {display:block;margin-top:4px}
 .studio.processes .queue-song {min-width:0;overflow-wrap:anywhere}
 .studio.processes .queue-entry .art {flex:none}
+.studio.processes [data-verification] {align-items:flex-start;padding-block:16px}
+.studio.processes [data-verification] .queue-actions {flex:none}
+.studio.processes [data-verification] [role=alert] {margin-top:7px;color:var(--mute)}
+.studio.processes .youtube-retry {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.studio.processes .youtube-retry [aria-expanded] {color:var(--ac)}
+.studio.processes .youtube-retry [aria-expanded=true] svg {transform:rotate(180deg)}
+.studio.processes .youtube-retry > [role=alert] {flex-basis:100%}
+.studio.processes .cookie-help {
+  display:flex;flex-wrap:wrap;align-items:center;gap:12px;flex-basis:100%;
+  background:var(--stage);border-radius:8px;padding:12px;margin-top:4px;
+}
+.studio.processes .cookie-help .small {flex:1 1 300px;margin:0;line-height:1.5}
+.studio.processes .cookie-help a {color:var(--ac);text-decoration:underline;text-underline-offset:2px}
+.studio.processes .browser-options {display:flex;gap:6px;flex-wrap:wrap}
+@container (max-width:600px) {
+  .studio.processes [data-verification] {flex-wrap:wrap}
+  .studio.processes [data-verification] .queue-song {flex:1 1 calc(100% - 52px)}
+  .studio.processes [data-verification] .queue-actions {margin-left:50px}
+}
+@container (max-width:410px) {
+  .studio.processes [data-verification] .queue-actions {margin-left:0}
+}
 .studio.processes .waiting-queue .queue-entry {
   position: relative;
   padding-block: 0;

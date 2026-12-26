@@ -14,7 +14,7 @@ from services.ProjectService import ProjectService
 
 
 def fake_download(service):
-    def download(url, handler, job_id):
+    def download(url, handler, job_id, *, youtube_cookies=None):
         target = Path(service.file_service.upload_folder) / "download song.wav"
         target.write_text("downloaded original")
         return str(target), target.name, None, "Downloaded song"
@@ -147,7 +147,7 @@ def test_url_recovery_downloads_again_and_runs_saved_plan(execution_context):
         "source_type": "url", "source_name": "https://example.com/song"})
     projects.replace_processing_batches("url-job", [{"module_id": "vocal_instrumental", "batch_order": 1}])
 
-    def download(url, handler, job_id):
+    def download(url, handler, job_id, *, youtube_cookies=None):
         assert url == "https://example.com/song"
         target = Path(service.file_service.upload_folder) / "download.wav"
         target.write_text("downloaded original")

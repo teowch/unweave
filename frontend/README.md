@@ -37,7 +37,7 @@ Open `http://localhost:5173`. [api.js](src/services/api.js) uses `http://127.0.0
 
 New imports and [additional separations](src/hooks/useAdditionalSeparation.js) share a queue. [sse.js](src/services/sse.js) follows the temporary channel to the assigned project ID. Processing events and periodic polling refresh `/active`. [separationQueue.js](src/services/separationQueue.js) keeps jobs awaiting recovery out of the retry list to avoid duplicate imports.
 
-For a YouTube verification error, **Stopped** offers a replacement file or a one-time retry with a local engine. [youtube.js](src/services/youtube.js) checks the engine address and filters the chosen file to YouTube entries. The queue drops the file reference after the attempt.
+For a YouTube verification error, **Stopped** offers a replacement file or a one-time retry with a local engine. The desktop app shows available browsers for a direct video link. Choosing one asks the engine to open a temporary profile. For manual retries, [youtube.js](src/services/youtube.js) checks the engine address and filters the chosen file to YouTube entries. The queue clears the browser choice and file reference after the attempt.
 
 ### Playback and export
 

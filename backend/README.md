@@ -59,7 +59,9 @@ Initial download failures and ordinary **Separate more** errors release the acti
 
 The downloader uses `yt-dlp[default]` from [requirements-base.txt](requirements-base.txt). For YouTube, put Node.js 22+ or Deno 2.3+ on `PATH`. Both are enabled in the downloader. See the [yt-dlp runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
 
-[YouTube verification](services/youtube.py) validates YouTube-only cookie text before handing an in-memory stream to the downloader. The saved job contains the source URL. Recovery can reuse a downloaded original or retry that URL without the one-time cookies. See [link import responses](../API_DOCUMENTATION.md#processing).
+[YouTube verification](services/youtube.py) supports one-time desktop browser sign-in and a manual cookie file. Run the desktop app with `npm run dev` to enable browser sign-in during development. The [window helper](services/youtube_window.py) creates a fresh temporary profile and opens YouTube. After the browser closes, yt-dlp uses only this profile. The helper removes it when the download finishes or its connection to the engine closes. On cancellation, an open browser window must close before the helper can remove the profile. A forced shutdown of the helper can leave temporary files behind.
+
+The saved job contains the source URL. Recovery can reuse a downloaded original or retry that URL anonymously. See [link import responses](../API_DOCUMENTATION.md#processing).
 
 ## Processing concurrency
 

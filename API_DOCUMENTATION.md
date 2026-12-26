@@ -162,6 +162,8 @@ Send an HTTP or HTTPS link and a nonempty array of module IDs. Optional `name` o
 
 A YouTube sign-in challenge returns HTTP 422 with `code: "youtube_verification_required"`. A local client can replace the source with a file or retry the link with optional `youtube_cookies`. This field contains Netscape-format text for the current attempt, never a file path. The server accepts up to 131,072 characters, only YouTube cookie domains and at least one current entry. Invalid input or a non-YouTube link with this field returns HTTP 400 with the same code. Keep cookie contents out of logs, examples and saved jobs.
 
+For a direct YouTube video, the authenticated desktop response also lists available `youtube_browsers`. A user can retry with one `youtube_browser` value (`firefox`, `chrome` or `edge`). This requires the per-launch `X-Unweave-Desktop` header and cannot be combined with `youtube_cookies`. The engine opens a fresh temporary profile. The active snapshot includes `waiting_for_sign_in` while the browser is open. Cancellation releases the queue immediately. Ordinary retries and recovery do not reopen a browser.
+
 ### `POST /project/<project_id>/run-modules`
 
 Send `{"modules":["htdemucs_4s"]}` to separate additional parts from the saved recording. The server skips completed modules. If work remains, it creates a new processing job and uses the existing project ID for events.

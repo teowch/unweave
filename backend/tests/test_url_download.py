@@ -6,6 +6,7 @@ import pytest
 import yt_dlp
 
 from services.AudioService import AudioService
+from services.youtube import youtube_cookie_stream
 
 
 def test_url_download_uses_configured_uploads_and_javascript_runtime(tmp_path, monkeypatch):
@@ -37,6 +38,29 @@ def test_url_download_uses_configured_uploads_and_javascript_runtime(tmp_path, m
     assert Path(options["outtmpl"]).parent == tmp_path
     assert "node" in options["js_runtimes"]
     assert "deno" in options["js_runtimes"]
+    assert "cookiefile" not in options
+    assert "cookiesfrombrowser" not in options
+
+
+def test_youtube_retry_can_complete_with_a_scoped_session(tmp_path, monkeypatch, capsys):
+    url = "https://youtu.be/example"
+    service = AudioService.__new__(AudioService)
+    service.file_service = SimpleNamespace(upload_folder=str(tmp_path))
+    stream = youtube_cookie_stream(url, "# HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tmock-value")
+
+    def extract(ydl, source, download):
+        assert source == url and download
+        header = ydl.cookiejar.get_cookie_header("https://www.youtube.com/watch?v=example")
+        assert header == "TEST=mock-value"
+        ydl.report_warning(header)
+        (tmp_path / "song.wav").write_bytes(b"audio")
+        return {"id": "example", "title": "song", "ext": "webm"}
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "extract_info", extract)
+    result = service.download_url(url, Mock(), youtube_cookies=stream)
+    assert result == (str(tmp_path / "song.wav"), "song.wav", None, "song")
+    assert "mock-value" not in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == [tmp_path / "song.wav"]
 
 
 def test_dns_error_is_actionable_and_preserves_original_cause(tmp_path, monkeypatch):

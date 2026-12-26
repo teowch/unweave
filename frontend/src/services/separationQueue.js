@@ -11,7 +11,11 @@ export function stoppedRequest(assignedId, error, snapshot) {
   // before offering Retry, even if the final response never reached us.
   const projectId = reason?.project_id || assignedId
   if (projectId && snapshot?.projectId === projectId) return null
-  return { state: 'error', error: error.userMessage || error.message || 'Separation failed.' }
+  return {
+    state: 'error', code: reason?.code || error.code,
+    error: error.userMessage || error.message || 'Separation failed.',
+    ...(reason?.youtube_browsers && { youtubeBrowsers: reason.youtube_browsers }),
+  }
 }
 
 // Resolve both IDs at drop time. A waiting song may have started during the drag.

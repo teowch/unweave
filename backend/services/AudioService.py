@@ -2,6 +2,7 @@ import os
 import shutil
 import threading
 import logging
+from contextlib import nullcontext
 import numpy as np
 import yt_dlp
 import soundfile as sf
@@ -15,6 +16,7 @@ from utils.waveform import precompute_waveform, precompute_waveforms_for_outputs
 from AudioProcessor import AudioProcessor, SilentVocalTrack
 from modules import MODULE_REGISTRY, get_dependency_chain, get_module
 from services.import_control import ImportCancelled, checkpoint
+from services.youtube import BrowserSession, YouTubeVerificationRequired, requires_verification, sign_in_window
 from persistence.module_state import AUDIO_EXTENSIONS
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -28,8 +30,10 @@ class AudioService:
         self.processor = AudioProcessor()
         self._recovery_lock = threading.Lock()
         self.model_download = None
+        self.sign_in_job = None
 
-    def process_url(self, project_id, url, modules_to_run, sse_message_handler, display_name=None):
+    def process_url(self, project_id, url, modules_to_run, sse_message_handler, display_name=None,
+                    *, youtube_cookies=None, youtube_browser=None):
         """Own the URL job from its durable plan through download and separation."""
         self.project_service.create_project_folder(project_id)
         job_id = self._build_job_id(project_id)
@@ -59,11 +63,22 @@ class AudioService:
                  "state": "pending", "requested_directly": module in modules_to_run}
                 for order, module in enumerate(planned_modules, start=1)
             ])
-            sse_message_handler.publish_processing_updated(job_id, project_id, "running")
-
-            filename, thumbnail_url, video_title = self._download_source_to_project(
-                project_id, url, job_id, sse_message_handler,
-            )
+            session = nullcontext(youtube_cookies)
+            if youtube_browser:
+                self.sign_in_job = job_id
+                session = sign_in_window(youtube_browser, project_id)
+            try:
+                sse_message_handler.publish_processing_updated(job_id, project_id, "running")
+                with session as auth:
+                    if youtube_browser:
+                        self.sign_in_job = None
+                        sse_message_handler.publish_processing_updated(job_id, project_id, "running")
+                    checkpoint(project_id)
+                    filename, thumbnail_url, video_title = self._download_source_to_project(
+                        project_id, url, job_id, sse_message_handler, youtube_cookies=auth,
+                    )
+            finally:
+                self.sign_in_job = None
 
             checkpoint(project_id)
             result = self.process_separation(
@@ -87,10 +102,10 @@ class AudioService:
         finally:
             self.project_service.clear_processing_job_active(job_id, owner)
 
-    def _download_source_to_project(self, project_id, url, job_id, handler):
+    def _download_source_to_project(self, project_id, url, job_id, handler, *, youtube_cookies=None):
         """Complete the download step only once the source is safely in its project."""
         downloaded, original_filename, thumbnail, title = self.download_url(
-            url, handler, job_id=job_id,
+            url, handler, job_id=job_id, youtube_cookies=youtube_cookies,
         )
         filename = sanitize_filename(original_filename)
         project_path = self.project_service.get_project_path(project_id)
@@ -483,7 +498,7 @@ class AudioService:
             return "waveform"
         return "other"
 
-    def download_url(self, url, sse_message_handler, job_id: Optional[str] = None):
+    def download_url(self, url, sse_message_handler, job_id: Optional[str] = None, *, youtube_cookies=None):
         progress_hook = self._build_download_progress_callback(job_id, sse_message_handler)
         ydl_opts = {
             'format': 'bestaudio/best',
@@ -503,14 +518,25 @@ class AudioService:
             'writethumbnail': True,
         }
 
-        filename = None
-        downloaded_filepath = None
-        thumbnail = None
-        title = None
+        browser_session = isinstance(youtube_cookies, BrowserSession)
+        if youtube_cookies is not None:
+            ydl_opts['cookiesfrombrowser' if browser_session else 'cookiefile'] = youtube_cookies
+            ydl_opts['cachedir'] = False
+            # Quiet mode still prints downloader diagnostics to stderr.
+            ydl_opts['logger'] = logging.Logger("youtube", level=logging.CRITICAL)
 
         sse_message_handler.set_module('download')
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            try:
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                if browser_session:
+                    # A sign-in can visit other domains. Discard those entries
+                    # before the downloader makes its first request.
+                    jar = ydl.cookiejar
+                    for domain in {cookie.domain for cookie in jar}:
+                        if domain != "youtube.com" and not domain.endswith(".youtube.com"):
+                            jar.clear(domain)
+                    if not jar:
+                        raise YouTubeVerificationRequired("No YouTube session was available. Try another browser.")
                 info = ydl.extract_info(url, download=True)
                 temp_name = ydl.prepare_filename(info)
                 base, _ = os.path.splitext(temp_name)
@@ -518,18 +544,40 @@ class AudioService:
                 filename = os.path.basename(downloaded_filepath)
                 thumbnail = info.get('thumbnail')
                 title = info.get('title')
-            except Exception as e:
-                logger.exception("URL download failed")
-                detail = str(e)
-                if 'Failed to resolve' in detail or 'getaddrinfo failed' in detail:
-                    message = (
-                        "Could not resolve the audio server's address (DNS). "
-                        "Check your connection and retry the download."
-                    )
-                else:
-                    message = f"Failed to download URL: {e}"
+        except YouTubeVerificationRequired as e:
+            sse_message_handler.send_error(str(e))
+            raise
+        except Exception as e:
+            detail = str(e)
+            if browser_session:
+                message = (
+                    "YouTube still requires verification. Try another browser or use an audio file."
+                    if requires_verification(url, detail) else
+                    "The browser session couldn’t be used for this download. Try another browser or an audio file."
+                )
                 sse_message_handler.send_error(message)
-                raise RuntimeError(message) from e
+                raise YouTubeVerificationRequired(message) from None
+            if requires_verification(url, detail):
+                message = (
+                    "YouTube still requires sign-in. Try a fresh cookies file or use an audio file."
+                    if youtube_cookies is not None else
+                    "YouTube requires sign-in to verify this download."
+                )
+                sse_message_handler.send_error(message)
+                raise YouTubeVerificationRequired(message) from e
+            if 'Failed to resolve' in detail or 'getaddrinfo failed' in detail:
+                message = (
+                    "Could not resolve the audio server's address (DNS). "
+                    "Check your connection and retry the download."
+                )
+            elif youtube_cookies is not None:
+                # Keep authenticated request details out of the response and traceback.
+                message = "YouTube download failed. Retry later or use an audio file."
+            else:
+                logger.exception("URL download failed")
+                message = f"Failed to download URL: {e}"
+            sse_message_handler.send_error(message)
+            raise RuntimeError(message) from (None if youtube_cookies is not None else e)
 
         if not os.path.exists(downloaded_filepath):
             raise Exception("Download failed")

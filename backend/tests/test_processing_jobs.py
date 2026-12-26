@@ -455,7 +455,7 @@ def test_failed_url_download_releases_job_and_allows_retry(library_root, tmp_pat
     client = _create_audio_route_client(library_root, tmp_path, monkeypatch, repository)
     attempted_jobs = []
 
-    def fail_download(url, handler, job_id=None):
+    def fail_download(url, handler, job_id=None, *, youtube_cookies=None):
         attempted_jobs.append(job_id)
         raise RuntimeError("Could not resolve the audio server's address (DNS).")
 
@@ -481,6 +481,78 @@ def test_failed_url_download_releases_job_and_allows_retry(library_root, tmp_pat
         assert not audio_routes.project_service.get_active_job_ids()
 
     assert len(attempted_jobs) == 2
+
+
+def test_youtube_verification_retry_uses_one_in_memory_cookie_jar(library_root, tmp_path, monkeypatch):
+    import yt_dlp
+    from services.AudioService import AudioService
+
+    repository = _create_repository(library_root)
+    client = _create_audio_route_client(library_root, tmp_path, monkeypatch, repository)
+    service = AudioService.__new__(AudioService)
+    service.project_service = audio_routes.project_service
+    service.file_service = audio_routes.file_service
+    monkeypatch.setattr(audio_routes, "audio_service", service)
+    seen = []
+
+    def blocked(ydl, url, download):
+        assert download
+        assert "cookiesfrombrowser" not in ydl.params
+        assert not ydl.cookiejar.get_cookie_header("https://example.com/")
+        assert not ydl.cookiejar.get_cookie_header("http://www.youtube.com/")
+        seen.append(ydl.cookiejar.get_cookie_header(url))
+        raise yt_dlp.utils.DownloadError(
+            "ERROR: [youtube] example: Sign in to confirm you’re not a bot. "
+            "Use --cookies-from-browser or --cookies for the authentication."
+        )
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "extract_info", blocked)
+    body = {"url": "https://www.youtube.com/watch?v=example", "temp_project_id": "retry",
+            "modules": ["htdemucs_6s"]}
+    cookies = ("# Netscape HTTP Cookie File\r\n"
+               "#HttpOnly_.youtube.com\tTRUE\t/\tFALSE\t0\tTEST\tmock-session\r\n")
+    for extra in ({}, {"youtube_cookies": cookies}, {}):
+        response = client.post("/api/process-url", json={**body, **extra})
+        assert response.status_code == 422
+        data = response.get_json()
+        assert data["code"] == "youtube_verification_required"
+        assert "sign-in" in data["error"]
+        assert ("fresh" in data["error"]) == bool(extra)
+        assert "--cookies" not in data["error"]
+        assert "mock-session" not in response.text
+        job = service.project_service.list_processing_jobs_for_project(data["project_id"])[0]
+        assert job["job"]["download_state"] == "failed"
+        assert "mock-session" not in str(job)
+        assert client.get("/api/active").get_json()["active_job"] is None
+    assert seen == [None, "TEST=mock-session", None]
+
+
+def test_invalid_youtube_cookies_are_rejected_before_processing(library_root, tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    repository = _create_repository(library_root)
+    client = _create_audio_route_client(library_root, tmp_path, monkeypatch, repository)
+    service = Mock()
+    monkeypatch.setattr(audio_routes, "audio_service", service)
+    link = "https://youtu.be/example"
+    cookies = "# HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tmock-session"
+    for url, contents in [
+        ("https://youtube.com.example.com/watch", cookies),
+        ("https://youtube.com@example.com/", cookies),
+        (link, "cookies.txt"),
+        (link, cookies.replace(".youtube.com", ".example.com")),
+        (link, cookies.replace("\t0\t", "\t1\t")),
+        (link, cookies.replace("\t0\t", "\tinvalid\t")),
+        (link, cookies + "\textra"),
+        (link, cookies + "x" * 131072),
+    ]:
+        response = client.post("/api/process-url", json={
+            "url": url, "modules": ["htdemucs_6s"], "temp_project_id": "invalid", "youtube_cookies": contents,
+        })
+        assert response.status_code == 400
+        assert response.get_json()["code"] == "youtube_verification_required"
+        assert "mock-session" not in response.text
+    service.process_url.assert_not_called()
 
 
 def test_url_rejects_invalid_plans_before_starting_work(library_root, tmp_path, monkeypatch):

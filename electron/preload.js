@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     respondToQueueClose: confirmed => ipcRenderer.send('queue-close-response', confirmed),
     platform: process.platform,
     backendUrl: state.address,
+    desktopToken: state.desktopToken,
     isSetupRequired: state.required,
     getSetupPlan: () => ipcRenderer.invoke('setup-plan'),
     startGpuSetup: device => ipcRenderer.invoke('start-gpu-setup', device),

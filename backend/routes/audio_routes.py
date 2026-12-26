@@ -4,6 +4,7 @@ from services.SSEMessageHandler import SSEMessageHandler
 from modules import MODULE_REGISTRY, validate_modules, get_modules_for_api
 from services.SSEManager import useSSEManager
 import json
+import secrets
 from urllib.parse import urlparse
 from werkzeug.utils import secure_filename
 import os
@@ -14,6 +15,8 @@ from datetime import datetime
 from utils.sanitize import get_ascii_prefix, sanitize_filename
 from AudioProcessor import SilentVocalTrack
 from services.import_control import ImportCancelled, can_cancel, new_import, request_cancel
+from services.youtube import BROWSERS, YouTubeVerificationRequired, direct_video_link, youtube_cookie_stream
+from services.youtube_window import browser_executable
 
 
 def is_valid_url(url: str) -> bool:
@@ -87,6 +90,8 @@ def get_active_processing():
         active_snapshot = {**active_snapshot, 'model_download': download}
     if active_snapshot and can_cancel(active_snapshot['job']['project_id']):
         active_snapshot = {**active_snapshot, 'can_cancel': True}
+    if active_snapshot and getattr(audio_service, "sign_in_job", None) == active_snapshot['job']['id']:
+        active_snapshot = {**active_snapshot, "waiting_for_sign_in": True}
     return jsonify({'active_job': active_snapshot}), 200
 
 
@@ -264,6 +269,13 @@ def process_audio(processing_lease):
             traceback.print_exc()
             return _separation_error(project_id, e)
 
+def _desktop_request():
+    key = 'UNWEAVE_SESSION' if os.environ.get('ELECTRON_MODE') == '1' else 'UNWEAVE_DESKTOP_TOKEN'
+    expected = os.environ.get(key, '')
+    supplied = request.headers.get('X-Unweave-Desktop', '')
+    return bool(expected) and supplied.isascii() and secrets.compare_digest(expected, supplied)
+
+
 @audio_bp.route('/process-url', methods=['POST'])
 @_exclusive_processing
 def process_url(processing_lease):
@@ -292,6 +304,22 @@ def process_url(processing_lease):
     if not temp_project_id:
         return jsonify({'error': 'temp_project_id required'}), 400
 
+    options = {}
+    if 'youtube_browser' in data:
+        if not _desktop_request():
+            return jsonify(error="Open Unweave on your desktop to sign in."), 403
+        browser = data['youtube_browser']
+        video = direct_video_link(url)
+        if not video or not isinstance(browser, str) or browser not in BROWSERS or 'youtube_cookies' in data:
+            return jsonify(error="Choose one browser and a direct YouTube video link."), 400
+        url = video
+        options['youtube_browser'] = browser
+    if 'youtube_cookies' in data:
+        try:
+            options['youtube_cookies'] = youtube_cookie_stream(url, data['youtube_cookies'])
+        except ValueError as exc:
+            return jsonify(error=str(exc), code=YouTubeVerificationRequired.code), 400
+
     project_id = None
     try:
         with useSSEManager(sse_manager, temp_project_id) as (_sse_manager, state):
@@ -300,12 +328,16 @@ def process_url(processing_lease):
             project_id = f"{timestamp}_{get_ascii_prefix(temp_project_id)}_{uuid4().hex[:12]}"
             state["job_id"] = project_id
             sse_message_handler.set_project_id(project_id)
-            options = {}
             if isinstance(data.get('name'), str) and data['name'].strip():
                 options['display_name'] = data['name'].strip()[:80]
             with new_import(project_id):
                 result = audio_service.process_url(project_id, url, modules_to_run, sse_message_handler, **options)
             return jsonify(result), 200
+    except YouTubeVerificationRequired as exc:
+        browsers = []
+        if _desktop_request() and direct_video_link(url):
+            browsers = [key for key in BROWSERS if browser_executable(key)]
+        return jsonify(error=str(exc), code=exc.code, project_id=project_id, youtube_browsers=browsers), 422
     except SilentVocalTrack as exc:
         return jsonify(error=str(exc), project_id=project_id, unavailable=True), 422
     except ImportCancelled as exc:

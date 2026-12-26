@@ -57,7 +57,8 @@ separately. It also checks multiple file drops, the full set of options in a
 900 × 600 window, and the draft and scroll position after a visit to Settings.
 
 `youtube-verification.spec.cjs` intercepts the link and file endpoints. It checks
-that the initial request has no cookies, invalid exports stay local, a retry sends
+that the initial request is anonymous, choosing a browser sends only its name,
+invalid exports stay local, a cookie file retry sends
 only synthetic YouTube entries and a subsequent plain retry omits them. Choosing
 a replacement audio file preserves the title and preset. This test uses no live
 YouTube service or real credentials.

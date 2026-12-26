@@ -74,6 +74,7 @@ const normalizeActiveJobSnapshot = (snapshot) => {
     overallProgress,
     isFinished: snapshot.job.state === 'completed',
     canCancel: !!snapshot.can_cancel,
+    waitingForSignIn: !!snapshot.waiting_for_sign_in,
     modelDownload: snapshot.model_download,
   }
 }

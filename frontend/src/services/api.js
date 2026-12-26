@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { isLocalEngine, readYouTubeCookies } from './youtube';
 
 // ── Environment Detection ──
 // In Electron: preload.js exposes window.electronAPI
@@ -22,7 +23,7 @@ axios.interceptors.response.use(
 
         // Log all API errors for debugging
         console.error('[API Error]', {
-            url: error.config?.url,
+            url: error.config?.url?.replace(BASE, ''),
             status: error.response?.status,
             message: message
         });
@@ -98,10 +99,18 @@ export const processFile = async (file, modules, temp_project_id, name) => {
  * @param {string} url - The URL to process audio from
  * @param {Array<string>} modules - Array of module IDs to run (required)
  * @param {string} temp_project_id - Unique ID for SSE tracking
+ * @param {string} name - Optional song name
+ * @param {File} [cookieFile] - User-selected YouTube export for this attempt only
+ * @param {string} [browser] - Open a new sign-in window for this attempt only
  * @returns {Promise<Object>} Response data with track ID
  */
-export const processUrl = async (url, modules, temp_project_id, name) => {
-    const response = await axios.post(`${API_BASE}/process-url`, { url, modules, temp_project_id, name });
+export const processUrl = async (url, modules, temp_project_id, name, cookieFile, browser) => {
+    const data = { url, modules, temp_project_id, name };
+    const token = isElectron && isLocalEngine(BASE) && window.electronAPI.desktopToken;
+    const headers = token ? { 'X-Unweave-Desktop': token } : {};
+    if (browser) data.youtube_browser = browser;
+    if (cookieFile) data.youtube_cookies = await readYouTubeCookies(cookieFile, BASE);
+    const response = await axios.post(`${API_BASE}/process-url`, data, { headers });
     return response.data;
 };
 

@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { splitInfo } from '../../services/parts'
+import { BASE, isElectron } from '../../services/api'
+import { validateAudioSource } from '../../services/moduleSelection'
+import { isLocalEngine, YOUTUBE_VERIFICATION } from '../../services/youtube'
 import { PageHeader } from '../common/Header'
 import PartList from '../common/PartList'
 import Cover from '../common/Cover'
@@ -15,7 +18,7 @@ function description(modules, additional) {
   return [additional ? 'Separate more' : 'New song', ...modules.map((id) => splitInfo({ id }).label)].join(' · ')
 }
 
-function QueueSong({ item }) {
+function QueueSong({ item, children }) {
   return (
     <>
       <Cover song={item} />
@@ -23,6 +26,7 @@ function QueueSong({ item }) {
         <strong>{item.name || item.url}</strong>
         <span className="small">{description(item.modules, item.projectId)}</span>
         {item.state !== 'waiting' && <span className="small" role="alert">{item.error}</span>}
+        {children}
       </span>
     </>
   )
@@ -96,15 +100,97 @@ function WaitingQueue({ items, queue }) {
   )
 }
 
+const browserNames = { firefox: 'Firefox', chrome: 'Chrome', edge: 'Edge' }
+
+function YouTubeRetry({ item, retry }) {
+  const audio = useRef(null)
+  const cookies = useRef(null)
+  const [expanded, setExpanded] = useState(null)
+  const [problem, setProblem] = useState(null)
+  const browsers = isElectron && isLocalEngine(BASE)
+    ? Object.keys(browserNames).filter((id) => item.youtubeBrowsers?.includes(id)) : []
+
+  function toggle(panel) {
+    setExpanded(expanded === panel ? null : panel)
+    setProblem(null)
+  }
+
+  function chooseAudio(event) {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    const error = validateAudioSource('file', file)
+    setProblem(error)
+    if (!error) retry({ file, url: '', name: item.name || file.name.replace(/\.[^.]+$/, '').slice(0, 80) })
+  }
+
+  return (
+    <span className="youtube-retry">
+      <input hidden type="file" ref={audio} aria-label="Replacement audio file" accept=".mp3,.wav,.flac,.ogg"
+        onChange={chooseAudio} />
+      {browsers.length > 0 && (
+        <button className="soft" aria-expanded={expanded === 'browser'} onClick={() => toggle('browser')}>
+          Sign in to YouTube <Icon name="down" size={14} />
+        </button>
+      )}
+      <button className="soft" onClick={() => audio.current.click()}>Use audio file</button>
+      {isLocalEngine(BASE) && (
+        <button aria-expanded={expanded === 'file'} onClick={() => toggle('file')}>
+          Retry with cookies <Icon name="down" size={14} />
+        </button>
+      )}
+      {problem && <span className="small" role="alert">{problem}</span>}
+      {expanded === 'browser' && (
+        <span className="cookie-help">
+          <span className="small">
+            Sign in on YouTube, then close the new window. Unweave will use cookies from this temporary
+            browser profile for one retry and delete the profile afterward. Use this window only for YouTube.
+            YouTube may restrict your account.
+          </span>
+          <span className="browser-options">
+            {browsers.map((id) => (
+              <button className="soft" key={id} onClick={() => retry({ youtubeBrowser: id })}>
+                Open {browserNames[id]}
+              </button>
+            ))}
+          </span>
+        </span>
+      )}
+      {expanded === 'file' && (
+        <span className="cookie-help">
+          <span className="small">
+            Use your own YouTube cookies.txt in Netscape format. Unweave uses it once and keeps no copy.
+            YouTube may restrict your account.{' '}
+            <a href="https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies"
+              target="_blank" rel="noopener noreferrer">Read the yt-dlp guide</a>
+          </span>
+          <input hidden type="file" ref={cookies} aria-label="YouTube cookies file" accept=".txt"
+            onChange={(event) => {
+              const cookieFile = event.target.files[0]
+              if (cookieFile) retry({ cookieFile })
+            }} />
+          <button className="soft" onClick={() => cookies.current.click()}>Choose cookies.txt and retry</button>
+        </span>
+      )}
+    </span>
+  )
+}
+
 function StoppedRow({ item, queue }) {
   const navigate = useNavigate()
+  const verification = item.state === 'error' && item.url && item.code === YOUTUBE_VERIFICATION
+  function retry(source) {
+    queue.change(item.id, { state: 'waiting', error: null, code: null, ...source })
+  }
   return (
-    <li className="queue-entry">
-      <QueueSong item={item} />
+    <li className="queue-entry" data-verification={verification || undefined}>
+      <QueueSong item={item}>
+        {verification && <YouTubeRetry item={item} retry={retry} />}
+      </QueueSong>
       <div className="queue-actions">
         {item.resultId && <button className="soft" onClick={() => navigate('/library/' + item.resultId)}>Open saved parts</button>}
         {item.state === 'error' && (
-          <button className="soft" onClick={() => queue.change(item.id, { state: 'waiting', error: null })}>Retry</button>
+          <button className="soft" onClick={() => retry()}>Retry</button>
         )}
         <button className="quiet-action" onClick={() => queue.change(item.id, null)}>Dismiss</button>
       </div>

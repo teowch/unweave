@@ -76,6 +76,7 @@ class Desktop {
     const marker = path.join(this.workspace, 'setup.json');
     await fs.writeFile(marker, JSON.stringify({ completedAt: new Date().toISOString() }));
     this.env = { ...process.env, NODE_ENV: 'development', FLASK_DEBUG: 'false',
+      UNWEAVE_DESKTOP_TOKEN: require('node:crypto').randomUUID(),
       PYTHONUNBUFFERED: '1', LIBRARY_PATH: this.library,
       UNWEAVE_E2E_CACHE: path.join(this.workspace, 'vite-cache'),
       UPLOAD_PATH: path.join(this.workspace, 'uploads'), UNWEAVE_SETUP_MARKER: marker,

@@ -11,6 +11,7 @@ const backend = new URL('http://127.0.0.1:5000');
 const frontend = new URL('http://localhost:5173');
 const env = {
   ...process.env, NODE_ENV: 'development', FLASK_DEBUG: 'false',
+  UNWEAVE_DESKTOP_TOKEN: require('node:crypto').randomUUID(),
   PORT: backend.port, FRONTEND_PORT: frontend.port, VITE_BACKEND_URL: backend.origin,
 };
 delete env.ELECTRON_RUN_AS_NODE;

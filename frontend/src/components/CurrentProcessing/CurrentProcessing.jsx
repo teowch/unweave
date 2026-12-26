@@ -16,6 +16,7 @@ export default function CurrentProcessing({ job, modules }) {
     : 'Separating instruments'
   let stage = separating
   if (!job.jobId) stage = 'Preparing audio'
+  else if (job.waitingForSignIn) stage = 'Sign in to YouTube, then close the temporary browser window to continue.'
   else if (downloading) stage = 'Downloading audio'
   else if (job.modelDownload) stage = 'Downloading model · ' + job.modelDownload.progress + '%'
   else if (percent >= 100) stage = 'Building mixer'

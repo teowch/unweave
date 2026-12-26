@@ -24,6 +24,7 @@ ipcMain.on('engine-state', event => {
     event.returnValue = {
         required: setup.needsSetup(),
         address: config.isDev ? null : sidecar.address(),
+        desktopToken: config.isDev ? process.env.UNWEAVE_DESKTOP_TOKEN : config.session,
     };
 });
 ipcMain.handle('setup-plan', () => setup.getPlan());
@@ -88,7 +89,10 @@ function createWindow() {
 
     mainWindow.webContents.on('will-navigate', event => event.preventDefault());
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-        if (url === 'https://github.com/sponsors/teowch') void shell.openExternal(url);
+        if (url === 'https://github.com/sponsors/teowch' ||
+            url === 'https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies') {
+            void shell.openExternal(url);
+        }
         return { action: 'deny' };
     });
 
