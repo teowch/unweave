@@ -1,104 +1,65 @@
-# Unweave Backend
+# Unweave backend
 
-The backend is a Flask API that owns audio processing, project/file lookup, waveform access, download/export endpoints, recovery flows, and SSE updates for the renderer.
+[api.py](api.py) starts a single Flask process for the library, audio separation, exports and recovery. The [API reference](../API_DOCUMENTATION.md) describes the HTTP requests, job states and server-sent events (SSE).
 
-## Responsibilities
+## Run the API
 
-- Accept file and URL processing requests
-- Coordinate stem separation and follow-up module runs
-- Expose the project library and project snapshots
-- Serve tracked files, waveform JSON, and ZIP exports
-- Publish long-running job progress over SSE
-- Report system and GPU status to the desktop UI
+Follow the Python and FFmpeg steps in [Development setup](../README.md#development-setup). With `backend/.venv` active, run the server from the repository root.
 
-## Important Directories
-
-- `routes/`: Flask blueprints for projects, audio processing, SSE, and settings
-- `services/`: orchestration, project/file access, SSE, and processing services
-- `utils/`: FFmpeg, hardware, waveform, sanitization, and related helpers
-- `requirements*.txt`: platform-specific dependency definitions
-
-## Environment
-
-- Python 3.12 and FFmpeg with ffprobe
-- Virtual environment expected at `backend/.venv`
-
-Set up:
-
-```bash
-cd backend
-python -m venv .venv
+```sh
+python backend/api.py
 ```
 
-Activate:
+Open [the health endpoint](http://127.0.0.1:5000/api/health) and check for `{"status":"ok"}`. To start Flask, Vite and Electron together, use `npm run dev` from the root instead.
 
-```bash
-# Windows
-.venv\Scripts\activate
+### Configuration
 
-# macOS / Linux
-source .venv/bin/activate
-```
-
-Choose a single accelerator for the environment. The shared requirements include CPU ONNX Runtime for compatibility. All six separation models run on PyTorch.
-
-| Target | Command |
+| Variable | Development behavior |
 | --- | --- |
-| CPU on Windows or Linux | `pip install -r requirements.txt` |
-| NVIDIA CUDA | `pip install -r requirements-win-linux.txt` |
-| Apple Silicon MPS | `pip install -r requirements-macos.txt` |
-| AMD ROCm on Linux | `pip install -r requirements-rocm.txt` |
+| `PORT` | Flask port, default `5000`. The desktop development launcher sets this to `5000`. |
+| `FRONTEND_PORT` | Adds the renderer's local port to the allowed origins. Defaults to `5173`. |
+| `FLASK_DEBUG` | Set to `true` for standalone development. The launcher disables debug mode. |
+| `LIBRARY_PATH` | Defaults to `Library/` at the repository root. Use an absolute path for a separate library. |
+| `UPLOAD_PATH` | Defaults to `backend/uploads/`. **Use a dedicated scratch directory.** The file service removes files in this directory on startup. |
+| `AUDIO_SEPARATOR_MODEL_DIR` | Optional existing directory for cached model files. |
+| `UNWEAVE_FFMPEG` | Directory containing both FFmpeg and ffprobe. Setting it disables the `PATH` fallback. |
+| `UNWEAVE_DEVICE` | Use `cpu` to force CPU or request `cuda`, `rocm` or `mps` with the matching runtime. Startup verifies the device. |
 
-The Windows installer has its own [verified engine lock](../docs/desktop-release.md). For tests, install `requirements-test.txt` in a CPU environment.
+Without `UNWEAVE_FFMPEG`, [FFmpeg discovery](utils/ffmpeg_setup.py) checks `backend/vendor/ffmpeg/<platform>/` first and then `PATH`. Platform directories include `win32`, `darwin_arm64` and `linux`. Missing either executable stops startup.
 
-## Running the API
+The [packaged sidecar](../electron/sidecar.js) sets `ELECTRON_MODE=1`, `UNWEAVE_SESSION`, a loopback port and profile-specific paths. Leave these desktop startup settings to Electron. [engine.py](engine.py) starts the packaged interpreter with the selected runtime. See the [release guide](../docs/desktop-release.md) for engine installation and diagnostics.
 
-```bash
-python api.py
-```
+## Library and persistence
 
-Defaults:
+[services/container.py](services/container.py) creates the repositories, applies [schema migrations](persistence/db.py) and wires the services used by the [route blueprints](routes/).
 
-- Host: Flask default host
-- Port: `5000`
-- Health endpoint: `GET /api/health`
+| Location | Contents |
+| --- | --- |
+| `Library/.unweave/metadata.db` | SQLite projects, tracked files, collections, memberships, processing jobs and batches |
+| `Library/<project_id>/` | Original audio and separated tracks, FLAC by default for new stems |
+| `Library/<project_id>/waveforms/` | Precomputed waveform peaks |
+| Renderer profile | Mix controls, loop, playback position, preferences and recent results |
 
-Optional environment variables:
+When the projects table is empty, the [legacy importer](persistence/import_legacy.py) reads existing project folders and optional `metadata.json` files. Subsequent library and project requests use [SQLite snapshots](persistence/project_catalog.py). If a tracked file goes missing, the [project routes](routes/projects_routes.py) can start a consistency check and return HTTP 409. Repair refreshes the file inventory from disk. It cannot recreate deleted audio.
 
-- `PORT`: override the backend port
-- `FLASK_DEBUG=true`: enable debug mode
-- `ELECTRON_MODE=1`: marks packaged/sidecar execution and changes FFmpeg path resolution
+The [collection repository](persistence/collection_repository.py) stores sidebar order and per-collection song order separately. **Favorites** has a permanent row. **All songs** comes from history. Removing a collection deletes its memberships, and deleting a project removes it from every collection. Reorders require a complete list of current IDs and run under a write lock.
 
-## Core Route Groups
+On Windows, a successful ZIP download can log `Failed to clean up ZIP` with `WinError 32` while the response still has the temporary archive open. [FileService](services/FileService.py) retries cleanup of leftover files in `UPLOAD_PATH` at the next startup. The project's audio stays in the library.
 
-- `projects_routes.py`
-  - history, project status, project snapshot, downloads, waveform, ZIP export, delete
-- `audio_routes.py`
-  - modules, active processing snapshot, process file, process URL, run modules, unify, recovery actions
-- `sse_routes.py`
-  - SSE stream subscription by job ID
-- `settings_routes.py`
-  - system info, GPU setup status, GPU re-detection
+## Separation and recovery
 
-## Runtime Notes
+1. [Audio routes](routes/audio_routes.py) validate imports and allocate a project ID. The renderer keeps waiting requests in memory and submits them one at a time.
+2. [AudioService](services/AudioService.py) resolves dependencies from [modules.py](modules.py) and records the batch plan. For links it saves the plan before download and marks the download complete only after the original and its metadata are in the project.
+3. [AudioProcessor](AudioProcessor.py) loads one model per pass, verifies the outputs and releases the model even on failure. All six models run on PyTorch. ONNX Runtime is installed for compatibility. [model-lock.json](model-lock.json) specifies the download URL, size and digest for each model file.
+4. The service updates batch progress and project files as work proceeds. A `processing_updated` event tells the renderer to fetch `GET /api/active`. The event channel uses the project ID after the temporary import ID changes. [Processing actions](../API_DOCUMENTATION.md#recovery) use the persisted job ID.
 
-- URL routes validate input and manage the HTTP/SSE boundary. `AudioService.process_url`
-  owns the job, saves its batch plan before download, and delegates inference to
-  `process_separation`. Recovery uses the same download-to-project helper.
-- A download is complete only after its source file is in the project and its
-  metadata is persisted. Nested execution failures finalize a job once, preserving
-  the batch error. Initial download failures release the active slot; failures
-  during separation or recovery return the job to the recovery flow.
+Initial download failures and ordinary **Separate more** errors release the active slot. A silent prerequisite vocal track also leaves completed parts available. Interrupted work and recoverable separation failures use the saved batch plan. Safe resume keeps completed steps. Rerunning from source resets this job's batches. Discarding an interrupted new import removes its project, while stopping an interrupted **Separate more** request preserves the song.
 
-- YouTube downloads require a supported JavaScript runtime on `PATH`: Node.js
-  22+ or Deno 2.3+. Both are enabled in the downloader. Install or update the
-  Python components with `python -m pip install -U "yt-dlp[default]"`; the default
-  extras include YouTube's JavaScript challenge solver. See the
-  [yt-dlp runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
+### Link imports
 
-- FFmpeg is resolved from bundled/vendor paths first, with a dev fallback to `static_ffmpeg`.
-- The backend now reads project state from the current service layer instead of relying on ad hoc folder scans alone.
-- Consistency repair is triggered on concrete missing tracked files, returning a `409` with `consistency_checking` metadata when applicable.
+The downloader uses `yt-dlp[default]` from [requirements-base.txt](requirements-base.txt). For YouTube, put Node.js 22+ or Deno 2.3+ on `PATH`. Both are enabled in the downloader. See the [yt-dlp runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
+
+[YouTube verification](services/youtube.py) validates YouTube-only cookie text before handing an in-memory stream to the downloader. The saved job contains the source URL. Recovery can reuse a downloaded original or retry that URL without the one-time cookies. See [link import responses](../API_DOCUMENTATION.md#processing).
 
 ## Processing concurrency
 
@@ -110,17 +71,23 @@ it only after both finish. Project IDs include a random suffix so same-second
 uploads cannot reuse an earlier project folder.
 
 Each live processing attempt also has an ownership token. Nested failure handlers
-and final cleanup only modify or release their own attempt; they cannot overwrite
+and final cleanup only modify or release their own attempt. They cannot overwrite
 or unregister a newer retry of the same persisted job.
-SSE retries likewise receive a fresh channel; a delayed subscriber from an older
+SSE retries likewise receive a fresh channel. A delayed subscriber from an older
 attempt cannot remove the replacement channel when its stream closes.
 
 Admission and ownership are process-local, matching the desktop application's
 single backend process. SQLite's unique-active-job constraint remains the durable
 backstop. Multiple backend worker processes would require shared admission.
 
-## Related Docs
+## Tests
 
-- [Project Overview](../README.md)
-- [Frontend Guide](../frontend/README.md)
-- [API Reference](../API_DOCUMENTATION.md)
+Use [requirements-test.txt](requirements-test.txt) in a fresh CPU environment on Windows or Linux. It includes the CPU dependency set. Run from the repository root with the environment active.
+
+```sh
+python -m pytest backend/tests -q
+```
+
+Tests use temporary fixtures and substitute inference and URL downloads. Importing the routes still initializes the service container. To isolate startup too, point `LIBRARY_PATH` and `UPLOAD_PATH` at separate temporary directories as [CI](../.github/workflows/ci.yml) does. For real inference and forced interruption, see the [desktop tests](../tests/e2e/README.md).
+
+[Project overview](../README.md) · [Frontend guide](../frontend/README.md) · [API reference](../API_DOCUMENTATION.md)

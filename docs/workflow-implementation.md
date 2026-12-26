@@ -4,7 +4,7 @@ Songs, local mixer sessions, looping, WAV rendering and ZIP export are implement
 
 ## 1. Import with deliberate output choices
 
-The [current picker](ui-redesign.md#songs) combines a mixer preset with optional extra parts. Changing the preset keeps compatible extras. The desktop tests verify the selection, the initial mix after recovery, and the layout at normal and minimum window sizes.
+The [current picker](ui-redesign.md#add-song) combines a mixer preset with optional extra parts. Changing the preset keeps compatible extras. The desktop tests verify the selection, the initial mix after recovery, and the layout at normal and minimum window sizes.
 
 The original import goals follow.
 

@@ -1,30 +1,30 @@
 # Desktop E2E tests
 
-From the repository root:
+Follow [Development setup](../../README.md#development-setup) first. Use Node.js 24, the repository's Electron executable and a desktop session. On headless Linux, run under a display such as Xvfb. Playwright launches Electron directly, so you can skip the browser download.
 
-```sh
-npm install
-npm run test:e2e
-```
+Run the commands from the repository root. The full suite uses real inference and may download uncached models. The default URL recovery cases use generated audio from a local server.
 
-Run `npm run test:e2e:smoke` for the short generated-audio test, or
-`npm run test:e2e:recovery` for the three local URL interruption scenarios below.
-Use `npm run test:e2e:youtube` for the same scenarios with a live YouTube song.
+| Command | What runs |
+| --- | --- |
+| `npm run test:e2e` | All desktop specs with one worker |
+| `npm run test:e2e:smoke` | Generated WAV, six stems, playback, restart and seeded recovery |
+| `npm run test:e2e:recovery` | Three real interruptions during local URL processing |
+| `npm run test:e2e -- youtube-verification.spec.cjs` | Mocked verification and replacement file flow without an account or model |
+| `npm run test:e2e:youtube` | Optional live YouTube versions of the three interruption cases |
 
-Use Node.js 20 or newer. Install the frontend and Electron dependencies and the backend Python runtime
-as described in the root README first. The default interpreter is
-`backend/.venv/Scripts/python.exe` on Windows or `backend/.venv/bin/python`
-elsewhere; `E2E_PYTHON` can override it. No Playwright browser download is needed:
-the test uses the project's Electron executable.
+To preserve older results, choose a new output directory before starting a run, for example `npm run test:e2e -- processes.spec.cjs --output test-results/processes`.
 
-The test uses separate ports (15000 for Flask, 15173 for Vite), so the development
-app can stay open. Override them with `E2E_BACKEND_PORT` and `E2E_FRONTEND_PORT`
-if needed. The test refuses to reuse existing servers. Run on a desktop session (Linux CI requires a display,
-for example Xvfb).
+| Variable | Default |
+| --- | --- |
+| `E2E_PYTHON` | `backend/.venv/Scripts/python.exe` on Windows or `backend/.venv/bin/python` elsewhere |
+| `E2E_BACKEND_PORT` | `15000` for Flask |
+| `E2E_FRONTEND_PORT` | `15173` for Vite |
+
+These ports let the development app stay open. Tests refuse to reuse existing servers.
 
 ## What it verifies
 
-`window.spec.cjs` checks the integrated Windows title bar, including the
+`window.spec.cjs` runs only on Windows and checks the integrated Windows title bar, including the
 space reserved for native controls, the draggable region, navigation at
 900 × 600, maximize, minimize, restore and shutdown. It checks that the
 Settings gear stays in the title bar and that the page title and Done button
@@ -48,15 +48,19 @@ both the mix and the original. The original WAV must also be seekable and
 report the expected 16-second duration through the Electron protocol.
 Opening Settings pauses playback. Returning to the mixer or Export preserves
 the mix and the selected tracks. The desktop test also checks WAV rendering and verifies that the selected
-ZIP entry matches the stored stem byte for byte. Use a dedicated output
-directory such as `npm run test:e2e -- --output test-results/studio` to
-keep other test results when starting a new run.
+ZIP entry matches the stored stem byte for byte.
 
 `import.spec.cjs` checks mixer presets, inline extra parts, the automatic
 instrumental and the live preview. It verifies that alternate models stay out
 of Add song, that extras survive a preset change and that they can be cleared
 separately. It also checks multiple file drops, the full set of options in a
 900 × 600 window, and the draft and scroll position after a visit to Settings.
+
+`youtube-verification.spec.cjs` intercepts the link and file endpoints. It checks
+that the initial request has no cookies, invalid exports stay local, a retry sends
+only synthetic YouTube entries and a subsequent plain retry omits them. Choosing
+a replacement audio file preserves the title and preset. This test uses no live
+YouTube service or real credentials.
 
 `processes.spec.cjs` queues new songs and a Separate more request together. It
 checks that window close and app quit both show the waiting count, that Escape
@@ -92,9 +96,7 @@ model weights. Existing model caches are reused, so this is not a guaranteed
 cold-download test. The recovery fixture does not simulate an actual crash;
 packaged installers and abrupt-termination cleanup are not covered.
 
-The GPU installer is deliberately outside this test: an isolated setup marker
-selects the already-installed runtime. Missing/broken runtime dependencies still
-fail backend startup or inference.
+Development Electron skips packaged engine setup and uses the Python environment above. See [release checks](../../docs/desktop-release.md#building-and-testing) for installer and packaged engine coverage.
 
 ## URL interruption scenarios
 
@@ -123,7 +125,7 @@ JSON files, show five distinct parts with two vocal versions under **Show tracks
 four-part mix with vocal isolation selected. Immediately after the forced stop, the test reads a copy of the database
 and its journal so SQLite can roll back an unfinished write without changing
 the test library. Snapshots, checksums, screenshots, logs and traces are kept
-in `test-results` for diagnosis.
+in the selected output directory for diagnosis.
 
 The default suite needs no external audio service. Model weights must already be
 cached to run without internet; uncached weights are downloaded by the real runtime.
@@ -134,20 +136,16 @@ skipped. Both modes allow 40 minutes per case. The GPU installer is excluded.
 
 ## Isolation and debugging
 
-The library, SQLite database, uploads, audio fixture, setup marker, and Electron
-profile live under the test's `test-results/.../workspace` directory. The app's
-normal library, uploads, and setup marker are not used. Model downloads use the
-audio-separator cache. Processes started by the test are stopped in teardown.
+Each test creates a `workspace/` under its output directory for the library, SQLite database, uploads, fixtures and Electron profile. Model downloads use the shared audio-separator cache. Teardown stops the processes the test started.
 
-Results include `runtime.log` (backend, Vite, Electron, renderer),
+Depending on the spec, results include `runtime.log` (backend, Vite, Electron, renderer),
 `renderer-errors.json`, a final screenshot when a window is available, and
 Playwright traces for each Electron launch. The workspace is retained for
-inspection; Playwright clears the previous output directory on the next run.
+inspection. Playwright clears the selected output directory at the start of a run.
 
 ```sh
 npm run test:e2e:report
 npx playwright show-trace test-results/<test-directory>/trace-1.zip
 ```
 
-Electron automation uses Playwright's experimental Electron support:
-https://playwright.dev/docs/api/class-electron
+Electron automation uses [Playwright's experimental Electron support](https://playwright.dev/docs/api/class-electron).

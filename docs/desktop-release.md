@@ -4,7 +4,7 @@
 
 Download the [Windows beta](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.2). The installer is unsigned. Compare its SHA-256 digest with the release checksum before running it. The installer is per user. No system Python, pip, CUDA toolkit or administrator access is required for the app. Graphics drivers are a separate prerequisite.
 
-The beta uses its own installation directory and library. Keep your alpha installation and back up its library before uninstalling it. This beta does not automatically import the alpha library. The app stores songs, models and engines under the Electron user data directory, normally `%APPDATA%\unweave-studio`. Back up the library before removing the profile.
+The beta uses its own installation directory and library. Keep your alpha installation and back up its library before uninstalling it. This beta does not automatically import the alpha library. The app stores songs, models and engines under the Electron user data directory, normally `%APPDATA%\unweave-studio`. To back up your work, close the app and copy the profile, including the hidden `Library/.unweave/` database directory. The `Library` folder holds the recordings and project metadata. Saved mixes and preferences live elsewhere in the profile.
 
 ### What's new in beta 2
 
@@ -43,7 +43,8 @@ A first lead and backing request needs about 1.55 GB of models if neither stage 
 
 - **Windows NVIDIA** uses the [PyTorch 2.10.0 CUDA 12.8 distribution](https://pytorch.org/get-started/previous-versions/). This build offers CUDA for compute capabilities 7.5 through 12.0 and drivers at least 570.65, a conservative gate based on the [CUDA release notes](https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html). Setup chooses the matching card with the most VRAM and tests a real tensor calculation on that device. A failed check never reports CUDA as active. A successful test cannot guarantee every song will fit in GPU memory.
 - **Windows CPU** is available independently, including on AMD and Intel machines. If CUDA fails, choose CPU, or update the NVIDIA driver and reopen the app. To switch later, open **Settings → System → GPU setup → Re-detect GPU**.
-- **Apple Silicon** uses native arm64 PyTorch with [MPS](https://docs.pytorch.org/docs/2.10/notes/mps.html). Unsupported operations can fall back to CPU. **AMD on Linux** uses [ROCm 7.1](https://pytorch.org/get-started/previous-versions/) with a matching driver and GPU. Both paths are experimental and require native validation. The Windows installer does not include ROCm. [Windows Radeon support](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html) depends on a separate SDK, compatible driver, GPU and PyTorch build. An ONNX DirectML provider alone cannot run these PyTorch models.
+- **Apple Silicon** qualification builds recommend CPU. The experimental Apple GPU option uses native arm64 PyTorch with [MPS](https://docs.pytorch.org/docs/2.10/notes/mps.html). CPU and GPU share memory. See [native build checks](#native-qualification-builds) for setup and diagnostics.
+- **AMD on Linux** uses [ROCm 7.1](https://pytorch.org/get-started/previous-versions/) with a matching driver and GPU. This path is experimental and requires native validation. The Windows installer does not include ROCm. [Windows Radeon support](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html) depends on a separate SDK, compatible driver, GPU and PyTorch build. An ONNX DirectML provider alone cannot run these PyTorch models.
 
 ### Setup and recovery
 
@@ -55,11 +56,11 @@ A first lead and backing request needs about 1.55 GB of models if neither stage 
 
 ## Building and testing
 
-Follow the [Windows build steps](../README.md#production-builds). The build verifies an [Astral standalone Python](https://github.com/astral-sh/python-build-standalone) archive, stages it in a new directory, builds the renderer and packages only the designated resources. It never packs an existing developer environment, model cache or FFmpeg vendor directory. The shell and renderer use their npm lockfiles. Upstream [FFmpeg binaries](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) download on demand.
+Follow the [Windows build steps](../README.md#production-builds). Use `npm --prefix electron run pack` for just the unpacked app, or `npm --prefix electron run dist:win` to include the installer. The build verifies an [Astral standalone Python](https://github.com/astral-sh/python-build-standalone) archive, stages it in a new directory, builds the renderer and packages only the designated resources. It never packs an existing developer environment, model cache or FFmpeg vendor directory. The shell and renderer use their npm lockfiles. Upstream [FFmpeg binaries](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) download on demand.
 
 The dependency manifest is [engine-win32-x64.json](../backend/engine-win32-x64.json). For intentional upgrades run `scripts/lock-engine.py` with the pinned Windows interpreter on a build machine. Review changed URLs, hashes, wheel layouts and sizes. Repeat clean CPU and NVIDIA acceptance tests. The build itself never refreshes the lock. The [model manifest](../backend/model-lock.json) covers every file in the active catalog.
 
-Run these checks with a short, local non-musical WAV fixture from the repository root. Each smoke run creates a separate test profile and downloads the engine and six-part model.
+Run these checks from the repository root with the [Python test environment](../README.md#development-setup) installed. Set `$fixture` to a short local non-musical WAV. Each Windows smoke run creates a separate profile under `test-results/` and downloads the engine and six-part model. Run the CUDA check on a compatible NVIDIA machine.
 
 ```powershell
 node --test tests/engine.test.cjs tests/queue-close.test.cjs
@@ -87,4 +88,40 @@ For release qualification also run against the payload extracted from the NSIS i
 
 ### Native qualification builds
 
-Use Node 24, npm, system FFmpeg and ffprobe, and native Python build tools. Install npm dependencies first. Run `npm --prefix electron run dist:mac` on an Apple Silicon Mac or `UNWEAVE_ACCELERATOR=rocm npm --prefix electron run dist:linux` on Linux x86-64. The Linux script also accepts `cpu` and `cuda`. These qualification packages include the selected Python libraries at build time, so the Windows size figures do not apply. No Mac or Linux binaries are published in this beta. Before distributing either, verify all model paths, output files, device fallback, installer size and platform signing on target hardware.
+The [native build script](../scripts/build-native.sh) runs on the target platform. These experimental packages include the Python libraries at build time and need system FFmpeg and ffprobe at runtime. The Windows size estimates apply only to the Windows installer. The beta ships no Mac or Linux binaries.
+
+Use Node.js 24, npm and native build tools. Install the [three npm dependency sets](../README.md#development-setup) first. Run the commands below from the repository root.
+
+#### Apple Silicon
+
+Build in a native arm64 shell. Install FFmpeg, libsamplerate and Apple's command line tools, including `lipo`. With Homebrew, run the following commands.
+
+```sh
+brew install ffmpeg libsamplerate
+npm --prefix electron run dist:mac
+```
+
+To use an existing installation, set `LIBSAMPLERATE_PREFIX` to a directory containing `lib/libsamplerate.dylib` and `COPYING`. The script checks for arm64 support, bundles the library and license, then tests resampling with system library discovery disabled.
+
+At setup, choose the recommended **CPU** and click **Start engine**. A profile from the earlier Mac build may prompt for a device again. **Apple GPU (experimental)** uses shared memory and can affect responsiveness. If separation fails on MPS, switch to CPU under **Settings → System → GPU setup**.
+
+Run the smoke test with the executable inside the built app bundle and a short local WAV. These commands generate 12 seconds of low-level noise at 48 kHz to exercise resampling. Adjust the executable path to match your build.
+
+```sh
+app="dist-electron/release/mac-arm64/Unweave Studio.app/Contents/MacOS/Unweave Studio"
+fixture="$(mktemp -d)/noise.wav"
+ffmpeg -v error -f lavfi -i 'anoisesrc=d=12:r=48000:a=0.03' -ac 2 "$fixture"
+node tests/release-smoke.cjs "$app" "$fixture" cpu
+```
+
+The Mac check verifies the default selection, reported device, six-part separation, model release, export and relaunch. For a stalled or interrupted pass, inspect `engines/separation.log` in the test profile printed by the script. The [runtime diagnostics](../backend/utils/mac_runtime.py) log the architecture, device, model stages, thread count, peak process memory and available MPS counters. The desktop host also records unexpected engine exits. The diagnostic log omits media paths.
+
+For the installed app, look under `~/Library/Application Support/unweave-studio/engines/`. Repeat a separation and test a two-stage vocal job while watching [Activity Monitor → Memory](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac). Stop if the Mac becomes sluggish or memory pressure goes red. Record the time, macOS version, chip, input duration, preset and whether audio dropped out, an app exited, the desktop froze or the Mac restarted. Match the log with any crash or panic report.
+
+To qualify MPS separately on a test Mac, replace `cpu` with `mps` in the smoke command. Compare MPS tensor and driver allocations after each release. The process lifetime peak (`peak_rss_mib`) cannot fall after cleanup. PyTorch uses up to four intra-op CPU threads and at most half the logical cores on multicore Macs. The [MPS watermarks](https://docs.pytorch.org/docs/2.10/mps_environment_variables.html) are 0.60 for earlier cleanup and 0.80 for the allocation limit, relative to Metal’s recommended working set. Stricter positive settings are honored. These limits cover only the MPS allocator. Both model families also allocate full-length audio buffers in CPU memory, so long recordings can still put pressure on the system.
+
+#### Linux x86-64
+
+Run `npm --prefix electron run dist:linux` for CPU. To bundle a GPU runtime, set `UNWEAVE_ACCELERATOR` to `cuda` or `rocm` for the build, for example `UNWEAVE_ACCELERATOR=rocm npm --prefix electron run dist:linux`. The targets are AppImage and deb.
+
+Before distributing a native build, verify every model, exported files, CPU fallback, package size and platform signing on target hardware.

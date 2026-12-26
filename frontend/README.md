@@ -1,81 +1,60 @@
-# Unweave Frontend
+# Unweave frontend
 
-The frontend is a React 19 application built with Vite. It is the renderer UI used both in browser-based development and inside the Electron desktop shell.
-
-## Responsibilities
-
-- Upload files and submit URL processing requests
-- Display the project library and project detail views
-- Render the editor workspace for stems, waveform playback, volume, mute/solo, and pan controls
-- Subscribe to backend SSE updates for long-running processing
-- Surface settings and hardware/runtime information
-
-## Setup
-
-```bash
-cd frontend
-npm install
-```
+The React 19 renderer runs in Electron and in a browser during development. See the [user guide](../docs/ui-redesign.md) for the workflow and the [API reference](../API_DOCUMENTATION.md) for request and event formats.
 
 ## Development
 
-Run the Vite dev server:
+For the complete desktop app, follow [Development setup](../README.md#development-setup) and run `npm run dev` at the repository root. To work in a browser, start the [Flask API](../backend/README.md#run-the-api) separately and run these commands from the repository root.
 
-```bash
-npm run dev
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
-Default URL:
+Open `http://localhost:5173`. [api.js](src/services/api.js) uses `http://127.0.0.1:5000` by default. For a different backend port, set `VITE_BACKEND_URL` to the server origin without `/api` before starting Vite. Packaged Electron supplies its per-launch backend address through the [preload bridge](../electron/preload.js).
 
-- `http://localhost:5173`
+[main.jsx](src/main.jsx) uses browser history for Vite in a browser and hash routing in Electron. [App.jsx](src/App.jsx) owns navigation, library refreshes, processing state and recovery. Settings pauses playback while preserving the underlying screen and its selections.
 
-In desktop development, Electron points at this renderer while the backend runs separately on `http://127.0.0.1:5000`.
+## Feature map
 
-## Production Build
+| Screen | Route | Start here |
+| --- | --- | --- |
+| Songs | `/library` | [LibraryView](src/components/LibraryView/LibraryView.jsx) and [library helpers](src/services/library.js) |
+| Add song | `/split` | [UploadView](src/components/UploadView/UploadView.jsx) and [module selection](src/services/moduleSelection.js) |
+| Processes | `/processes` | [ProcessesView](src/components/CurrentProcessing/ProcessesView.jsx) and [queue hook](src/hooks/useSeparationQueue.js) |
+| Mixer | `/mixer` opens the last song, `/library/:id` opens one song | [EditorView](src/components/EditorView/EditorView.jsx) and [track sources](src/services/parts.js) |
+| Settings | `/settings` and `/system` | [Preferences](src/components/SettingsView/Preferences.jsx) and [system information](src/components/SettingsView/SettingsView.jsx) |
 
-```bash
-npm run build
+### Library and local state
+
+- **Songs and collections** come from `/history` and `/collections`. The renderer joins them by project ID. [useCollections](src/components/LibraryView/useCollections.js) serializes edits and handles undo. Searching and sorting change the visible rows. Only explicit reorders change the saved order.
+- **Mix and preferences** use the `unweave:` local storage keys in [studio.js](src/services/studio.js). Each project has one mix across all collections. The profile also stores recent songs and up to 25 completed results. A browser and Electron can share the development library while keeping different mixes.
+- **Waiting requests** stay in renderer memory, including any selected files. The [quit prompt](src/components/common/QueueCloseDialog.jsx) works with [Electron's close handler](../electron/queue-close.js) to warn before losing them.
+
+### Import and progress
+
+**Six parts** (`htdemucs_6s`) is the default. **Four parts** and **Vocals and instrumental** are the other initial presets. The module selector retains compatible extras and inserts required passes. The first preset in the saved batch order determines the initial instruments, including after recovery. Use **Separate more** for alternate models.
+
+New imports and [additional separations](src/hooks/useAdditionalSeparation.js) share a queue. [sse.js](src/services/sse.js) follows the temporary channel to the assigned project ID. Processing events and periodic polling refresh `/active`. [separationQueue.js](src/services/separationQueue.js) keeps jobs awaiting recovery out of the retry list to avoid duplicate imports.
+
+For a YouTube verification error, **Stopped** offers a replacement file or a one-time retry with a local engine. [youtube.js](src/services/youtube.js) checks the engine address and filters the chosen file to YouTube entries. The queue drops the file reference after the attempt.
+
+### Playback and export
+
+[useProjectData](src/hooks/useProjectData.js) fetches waveform peaks through Flask. Electron streams audio from disk through [`unweave://audio`](../electron/protocol.js) with byte-range support for seeking. Browser development uses object URLs for downloaded blobs.
+
+[useAudioPlayer](src/hooks/useAudioPlayer.js) keeps the original and stems on a shared playback clock. The mixer uses [listening.js](src/services/listening.js) to calculate audible levels and [parts.js](src/services/parts.js) to group versions by instrument. If backend output names change, check both helpers against [modules.py](../backend/modules.py).
+
+[Export](src/components/EditorView/SaveStemsDialog.jsx) sends audible gains and pans to the WAV renderer. ZIP selection is independent of mute and solo. A full-song ZIP preserves the stored files through `/zip-selected`, while a loop ZIP uses `/project/<id>/export` for cropped WAVs.
+
+## Checks
+
+Run from the repository root. The build writes `frontend/dist/` for Electron packaging.
+
+```sh
+npm --prefix frontend run lint -- --max-warnings=0
+npm --prefix frontend test
+npm --prefix frontend run build
 ```
 
-Build output goes to `frontend/dist/` and is bundled into Electron packages from there.
-
-## Main Areas
-
-- `src/App.jsx`: top-level route composition and app shell
-- `src/components/`: feature UI such as upload, library, editor, settings, and current-processing views
-- `src/hooks/`: playback and project data hooks
-- `src/services/api.js`: REST client and environment-aware URL helpers
-- `src/services/sse.js`: SSE subscription logic
-
-## Import and selection checks
-
-New imports default to **Six parts** (`htdemucs_6s`). The **In the mixer** selector
-also offers **Four parts** and **Vocals and instrumental**. Expand **Extra parts**
-to add vocal splits or an instrumental. The preview updates immediately and
-required steps are automatic. Switching presets keeps compatible extras.
-Use **Parts → Separate more** to try alternate models after import.
-The selected preset runs first and opens in the mixer, including after recovery.
-The app keeps the initial mix in the local profile alongside other mix settings.
-
-Run `npm test` for dependency selection, previews and source validation. CI runs
-these alongside lint and build. The desktop tests cover option loading,
-retry, unavailable presets, extra parts, invalid URLs and actual
-six-stem file processing. See [desktop E2E coverage](../tests/e2e/README.md).
-
-## Editor Notes
-
-The editor currently supports:
-
-- a combined overview and per-part waveforms on a shared playback clock
-- draggable loop ranges, practice speed and original comparison
-- per-part volume, mute, solo, pan and lock controls with reset and undo
-- local mix recall, waveform seeking and selection through the Parts dialog
-- stereo WAV and selected ZIP downloads for a song or loop
-
-## Related Docs
-
-- [Songs and mixer](../docs/ui-redesign.md)
-
-- [Project Overview](../README.md)
-- [Backend Guide](../backend/README.md)
-- [API Reference](../API_DOCUMENTATION.md)
+The Node tests cover service logic, including collection membership and ordering, import choices, queue handling, source selection and waveforms. [Desktop tests](../tests/e2e/README.md) exercise the UI, real separation, playback, export and recovery.
