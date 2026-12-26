@@ -1,0 +1,134 @@
+name: Apple Silicon
+
+on:
+  push:
+    branches: [ci/apple-silicon]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-silicon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Build DMG and test installed app
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            electron/package-lock.json
+            frontend/package-lock.json
+
+      - name: Check native architecture and install tools
+        run: |
+          sw_vers
+          test "$(uname -m)" = arm64
+          test "$(node -p 'process.arch')" = arm64
+          brew install ffmpeg libsamplerate
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Install locked JavaScript dependencies
+        run: |
+          npm ci
+          npm --prefix frontend ci
+          npm --prefix electron ci
+
+      - name: Build arm64 disk image
+        run: npm --prefix electron run dist:mac
+
+      - name: Verify and copy the app from the DMG
+        run: |
+          images=(dist-electron/release/*.dmg)
+          test "${#images[@]}" = 1
+          image="${images[0]}"
+          hdiutil verify "$image"
+          mount_dir="$(mktemp -d)"
+          hdiutil attach "$image" -readonly -nobrowse -mountpoint "$mount_dir"
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          app="$RUNNER_TEMP/Unweave Studio.app"
+          ditto "$mount_dir/Unweave Studio.app" "$app"
+          binary="$app/Contents/MacOS/Unweave Studio"
+          python="$app/Contents/Resources/python/bin/python3"
+          lipo "$binary" -verify_arch arm64
+          lipo "$python" -verify_arch arm64
+          echo "APP_BINARY=$binary" >> "$GITHUB_ENV"
+          echo "APP_PYTHON=$python" >> "$GITHUB_ENV"
+          (cd dist-electron/release && shasum -a 256 ./*.dmg > SHA256SUMS)
+
+      - name: Check packaged Python and probe Metal support
+        id: runtime
+        run: |
+          "$APP_PYTHON" -I -B - <<'PY'
+          import os, platform, torch
+          from importlib.metadata import version
+          from unittest.mock import patch
+          import numpy as np
+          assert platform.machine() == "arm64"
+          with patch("ctypes.util.find_library", return_value=None):
+              import samplerate
+          assert samplerate.resample(np.ones(1024, np.float32), 0.5).size == 512
+          available = torch.backends.mps.is_available()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"mps={str(available).lower()}", file=out)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"macOS {platform.mac_ver()[0]} arm64, Python {platform.python_version()}, "
+                    f"PyTorch {torch.__version__}, audio-separator {version('audio-separator')}", file=summary)
+              if not available:
+                  print("\nMPS unavailable on this runner. GPU separation was skipped.", file=summary)
+          PY
+
+      - name: Run backend tests using the packaged libraries
+        run: |
+          "$APP_PYTHON" -m pip install --target "$RUNNER_TEMP/test-deps" 'pytest>=8,<9'
+          export PYTHONPATH="$RUNNER_TEMP/test-deps"
+          export LIBRARY_PATH="$RUNNER_TEMP/unit-library" UPLOAD_PATH="$RUNNER_TEMP/unit-uploads"
+          UNWEAVE_DEVICE=cpu "$APP_PYTHON" -B -m pytest backend/tests -q
+
+      - name: Separate a 48 kHz WAV on CPU, export and relaunch
+        run: |
+          ffmpeg -v error -f lavfi -i 'anoisesrc=d=12:r=48000:a=0.03' -ac 2 "$RUNNER_TEMP/noise.wav"
+          node tests/release-smoke.cjs "$APP_BINARY" "$RUNNER_TEMP/noise.wav" cpu
+          echo "CPU separation, WAV export and offline relaunch passed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Repeat with MPS when the runner provides it
+        if: steps.runtime.outputs.mps == 'true'
+        run: |
+          node tests/release-smoke.cjs "$APP_BINARY" "$RUNNER_TEMP/noise.wav" mps
+          echo "MPS separation, WAV export and offline relaunch passed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-arm64-diagnostics
+          path: |
+            test-results/packaged-*/engines/separation.log*
+            test-results/packaged-*/failure.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Save tested DMG and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: unweave-mac-arm64-${{ github.sha }}
+          path: |
+            dist-electron/release/*.dmg
+            dist-electron/release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

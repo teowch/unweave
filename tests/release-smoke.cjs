@@ -6,7 +6,9 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
-const [binary, fixture, device = 'cuda'] = process.argv.slice(2);
+const mac = process.platform === 'darwin';
+const [binary, fixture, device = mac ? 'cpu' : 'cuda'] = process.argv.slice(2);
+assert((mac ? ['cpu', 'mps'] : ['cpu', 'cuda']).includes(device));
 assert(binary && fixture && fs.existsSync(fixture));
 const root = path.resolve('test-results');
 fs.mkdirSync(root, { recursive: true });
@@ -15,7 +17,7 @@ const profile = existing ? path.resolve(existing) : fs.mkdtempSync(path.join(roo
 assert(profile.startsWith(root + path.sep + 'packaged-'));
 console.log('Profile', profile);
 // Optional local wheel cache for repeated qualification of the exact same lock.
-if (!existing && process.env.UNWEAVE_TEST_CACHE) {
+if (!mac && !existing && process.env.UNWEAVE_TEST_CACHE) {
     const lock = fs.readFileSync(path.resolve('backend/engine-win32-x64.json'));
     const version = crypto.createHash('sha256').update(lock).digest('hex').slice(0, 16);
     const folder = path.join(profile, 'engines', version, 'downloads');
@@ -44,9 +46,14 @@ async function launch(first, interrupt = false) {
         assert.equal(await app.evaluate(({ app }) => app.getName()), require('../electron/package.json').name);
         assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
         const button = name => page.getByRole('button', { name, exact: true });
-        const choose = page.locator('label:has-text("' +
-            (device === 'cuda' ? 'CUDA acceleration' : 'Slower processing') + '") input');
-        if (first) {
+        const choose = page.locator('input[name="device"][value="' + device + '"]');
+        if (first && mac) {
+            await expect(page.locator('input[value="cpu"]')).toBeChecked();
+            await expect(page.locator('label:has(input[value="cpu"]) .recommended')).toBeVisible();
+            await expect(page.locator('label:has(input[value="mps"])')).toContainText('experimental');
+            await choose.check();
+            await button('Start engine').click();
+        } else if (first) {
             await choose.check();
             const gpu = page.locator('input[value="cuda"]');
             await expect(page.locator('.recommended')).toHaveCount(await gpu.count());
@@ -84,7 +91,7 @@ async function launch(first, interrupt = false) {
             await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });
             await button('Settings').click();
             await button('Light').click();
-            await expect(page.locator('#window-titlebar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+            if (!mac) await expect(page.locator('#window-titlebar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
             await button('Done').click();
         }
         if (!existing) await expect(page.locator('.songs-page')).toHaveCSS('background-color', 'rgb(252, 252, 254)');
@@ -101,7 +108,7 @@ async function launch(first, interrupt = false) {
         const health = await call('health');
         assert.equal(health.device, device);
         const system = await call('settings/system-info');
-        assert.equal(system.gpu_accelerated, device === 'cuda');
+        assert.equal(system.gpu_accelerated, device !== 'cpu');
         assert.equal(system.ffmpeg_available, true);
         console.log('Engine', system.execution_provider, system.gpu_name, system.pytorch_version);
         if (first) {
@@ -115,6 +122,12 @@ async function launch(first, interrupt = false) {
             const result = await response;
             if (!result.ok()) throw Error(await result.text());
             console.log('Separation', result.status());
+            if (mac) {
+                const log = fs.readFileSync(path.join(profile, 'engines', 'separation.log'), 'utf8');
+                assert(log.includes('arch=arm64'));
+                assert(log.includes('htdemucs_6s released device=' + device.toUpperCase()));
+                assert(!log.includes(path.basename(fixture)));
+            }
         }
         const history = await call('history');
         assert.equal(history.length, 1);
@@ -153,15 +166,15 @@ async function launch(first, interrupt = false) {
 }
 
 async function run() {
-    if (!existing) {
+    if (!existing && !mac) {
         await launch(true, true);
         const engine = path.join(profile, 'engines');
         for (const version of fs.readdirSync(engine)) {
             assert(!fs.existsSync(path.join(engine, version, 'active.json')), 'Interrupted engine became active');
         }
         assert(!fs.existsSync(path.join(profile, 'Library')));
-        await launch(true);
     }
+    if (!existing) await launch(true);
     await launch(false);
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

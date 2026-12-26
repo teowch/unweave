@@ -57,10 +57,15 @@ async function startBackend(device, uuid, onCrash) {
     child.stdout.resume();
     child.stderr.on('data', data => { reason = (reason + data).slice(-2000); });
     child.on('error', error => { reason = error.message; ended = true; });
-    child.once('close', () => {
+    child.once('close', (code, signal) => {
         ended = true;
         if (backend !== child) return;
         backend = null;
+        if (process.platform === 'darwin' && !stopping) {
+            // Record unexpected native exits without persisting stderr, which can contain song paths.
+            const line = `${new Date().toISOString()} pid=${child.pid} device=${device} exit=${signal || code}\n`;
+            fs.appendFile(path.join(paths.engines, 'separation.log'), line, () => {});
+        }
         if (ready && !stopping) onCrash();
     });
     const until = Date.now() + 120000;

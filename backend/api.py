@@ -8,8 +8,6 @@ from flask_cors import CORS
 from utils.ffmpeg_setup import ffmpeg_paths
 
 ELECTRON_MODE = os.environ.get('ELECTRON_MODE') == '1'
-if sys.platform == 'darwin':
-    os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
 
 ffmpeg_bin, ffprobe_bin = ffmpeg_paths()
 os.environ['PATH'] = os.path.dirname(ffmpeg_bin) + os.pathsep + os.environ.get('PATH', '')
