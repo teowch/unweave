@@ -306,8 +306,7 @@
 .studio .checklist label {display:inline-flex; align-items:center; gap:7px; padding:6px 8px; background:var(--top);border-radius:6px}
 .studio input[type=checkbox] {accent-color:var(--ac);width:16px;height:16px}
 .studio .foot {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px}
-.studio .library {padding:0 var(--edge) 16px}
-.studio .library h2 {font-size:22px;letter-spacing:-.6px;margin:22px 0 14px}
+.studio:not(.songs-page) .library {padding:0 var(--edge) 16px}
 .studio .library h3 {font-size:14px;letter-spacing:-.2px;margin:24px 0 10px;font-weight:600}
 .studio .library .last-opened h3 {margin:0 0 10px}
 .studio .library .resume {width:100%;display:grid;grid-template-columns:108px minmax(0,1fr);
@@ -528,16 +527,11 @@
 }
 .studio .page-title :is(h1,h2) {margin:0;font-size:22px;letter-spacing:-.65px;font-weight:650}
 .studio .page-title .solid {padding-inline:15px;min-height:36px}
-.studio .library .page-title {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
-.studio .library .page-title button {grid-column:2;grid-row:1/3;align-self:center}
-.studio .library .page-title h2 {align-self:center}
-.studio .library .page-title:has(.song-hint[hidden]) button {grid-row:1}
-.studio .song-hint {display:flex;align-items:center;gap:6px;grid-column:1;grid-row:2;font-size:12.5px;line-height:1.4;color:var(--sub)}
+.studio .song-hint {display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.4;color:var(--sub)}
 .studio .song-hint svg {width:16px;height:16px}
 @container (max-width:490px) {
   .studio .library .page-title {gap:7px 6px;padding-bottom:17px}
-  .studio .library .page-title button {grid-row:1}
-  .studio .song-hint {grid-column:1/-1;font-size:12px}
+  .studio .song-hint {font-size:12px}
 }
 .studio .library .resume-title, .studio .songline strong, .studio .job h3, .studio .file-id strong,
 .studio .song h2, .studio .queue-entry strong, .studio #uw-file {overflow-wrap:anywhere;white-space:normal}

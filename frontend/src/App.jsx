@@ -273,6 +273,7 @@ function App() {
     save('prefs', prefs)
   }, [prefs])
   const [library, setLibrary] = useState([])
+  const [libraryView, setLibraryView] = useState({ id: 'all', sort: 'date', search: '' })
   const [libraryLoading, setLibraryLoading] = useState(true)
   const [libraryError, setLibraryError] = useState(null)
   const [activeJob, setActiveJob] = useState(null)
@@ -696,6 +697,7 @@ function App() {
                 clear={clearResults} error={processingRefreshError} />} />
               <Route path="/mixer" element={<MixerRoute songs={songs} loading={libraryLoading} error={libraryError} retry={refreshLibrary} />} />
               <Route path="/library" element={<LibraryView items={songs} refresh={refreshLibrary}
+                view={libraryView} setView={setLibraryView}
                 loading={libraryLoading} error={libraryError} queue={queue}
                 dismiss={handleDismissCompletedState} />} />
               <Route path="/library/:id" element={<EditorRoute suspended={suspended} prefs={prefs} queue={queue} onProjectUpdated={refreshLibrary} />} />

@@ -71,7 +71,7 @@
     transform: scale(0.98);
 }
 
-.context-menu.track-menu {
+.context-menu.icon-menu {
     width: max-content;
     min-width: 178px;
     max-height: calc(100dvh - 16px);
@@ -82,9 +82,10 @@
     background: light-dark(#fff, #1b1c23);
     box-shadow: 0 8px 24px light-dark(#16162c20, #0006);
     animation: none;
+    backdrop-filter: none;
 }
 
-.track-menu .context-menu-item {
+.icon-menu .context-menu-item {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -95,11 +96,48 @@
     transition: background-color .12s;
 }
 
-.track-menu .context-menu-item svg {color: var(--text-sub)}
-.track-menu .context-menu-item:focus-visible {outline: 2px solid var(--tone); outline-offset: -2px}
-.track-menu .context-menu-item:enabled:hover {background: color-mix(in srgb, var(--tone) 12%, transparent)}
-.track-menu .context-menu-item:enabled:hover svg {color: var(--tone)}
-.track-menu .context-menu-separator {margin: 4px 6px}
+.icon-menu .context-menu-item svg {color: var(--text-sub)}
+.icon-menu .context-menu-item.danger {--tone: var(--danger)}
+.icon-menu .context-menu-item.danger svg {color: currentColor}
+.icon-menu .context-menu-item:focus-visible {outline: 2px solid var(--tone); outline-offset: -2px}
+.icon-menu .context-menu-item:enabled:hover {background: color-mix(in srgb, var(--tone) 12%, transparent)}
+.icon-menu .context-menu-item:enabled:hover svg {color: var(--tone)}
+.icon-menu .context-menu-separator {margin: 4px 6px}
+.context-submenu > button > svg:last-child {margin-left:auto}
+.context-submenu:has(.context-flyout[data-side=left]) > button > svg:last-child {transform:rotate(180deg)}
+.context-submenu > button[aria-expanded=true] {
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+.context-submenu > button[aria-expanded=true] svg {color:currentColor}
+/* Include the space between panels in the hover area, on either side of the main menu. */
+.context-flyout {
+    position:fixed;
+    z-index:9999;
+    width:min(250px, calc(100vw - 16px));
+    padding-left:10px;
+    --tone:var(--primary);
+    --base:var(--bg-panel);
+    --sub:var(--text-sub);
+}
+.context-flyout[data-side=left] {padding:0 10px 0 0}
+.context-flyout[data-side=bottom] {padding:4px 0 0}
+.context-flyout[data-side=top] {padding:0 0 4px}
+.context-flyout .context-menu {
+    position:static;
+    width:100%;
+    min-width:0;
+    max-height:min(420px, var(--room, calc(100dvh - 16px)));
+    overscroll-behavior:contain;
+}
+.context-flyout .context-menu-item {
+    display:grid;
+    grid-template-columns:28px minmax(0,1fr) 16px;
+    padding:6px 9px;
+}
+.context-flyout .context-label {overflow-wrap:anywhere}
+.context-flyout .context-menu-item > svg {justify-self:center}
+.context-flyout .context-menu-item:is([aria-checked=true],[aria-checked=mixed]) > svg:last-child {color:var(--primary);stroke-width:2.5}
 .track-menu .context-menu-item:last-child svg {
     color: var(--tone);
     border: 1px solid currentColor;
@@ -108,5 +146,5 @@
 }
 
 @media (pointer:coarse) {
-    .track-menu .context-menu-item {min-height: 44px}
+    .icon-menu .context-menu-item {min-height: 44px}
 }

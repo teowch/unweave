@@ -114,6 +114,26 @@ export const getHistory = async () => {
     return response.data;
 };
 
+export async function getCollections() {
+    return (await axios.get(`${API_BASE}/collections`)).data;
+}
+
+export async function createCollection(name, songIds) {
+    return (await axios.post(`${API_BASE}/collections`, { name, songIds })).data;
+}
+
+export async function reorderCollections(order) {
+    await axios.patch(`${API_BASE}/collections`, { order });
+}
+
+export async function updateCollection(id, change) {
+    return (await axios.patch(`${API_BASE}/collections/${encodeURIComponent(id)}`, change)).data;
+}
+
+export async function deleteCollection(id) {
+    await axios.delete(`${API_BASE}/collections/${encodeURIComponent(id)}`);
+}
+
 /**
  * Unify selected stems into a single track
  * @param {string} trackId - The track ID

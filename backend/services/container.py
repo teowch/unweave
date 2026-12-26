@@ -5,6 +5,7 @@ from .SSEManager import SSEManager
 from .ProcessingAdmission import ProcessingAdmission
 from persistence import Database
 from persistence.project_repository import ProjectRepository
+from persistence.collection_repository import CollectionRepository
 from persistence.processing_job_repository import ProcessingJobRepository
 from persistence.import_legacy import LegacyProjectImporter
 import os
@@ -21,6 +22,7 @@ processing_admission = ProcessingAdmission()
 database = Database(LIBRARY_FOLDER)
 database.bootstrap()
 project_repository = ProjectRepository(database)
+collection_repository = CollectionRepository(database)
 processing_job_repository = ProcessingJobRepository(database)
 legacy_importer = LegacyProjectImporter(LIBRARY_FOLDER, project_repository)
 project_service = ProjectService(

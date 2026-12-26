@@ -13,6 +13,24 @@ CREATE TABLE IF NOT EXISTS projects (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS collections (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE,
+    position INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT OR IGNORE INTO collections (id, name, name_key)
+VALUES ('favorites', 'Favorites', 'favorites');
+
+CREATE TABLE IF NOT EXISTS collection_songs (
+    collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (collection_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_songs_project ON collection_songs(project_id);
+
 CREATE TABLE IF NOT EXISTS project_files (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id TEXT NOT NULL,
@@ -119,6 +137,7 @@ class Database:
             connection.close()
 
     def _apply_migrations(self, connection):
+        self._ensure_column(connection, "collections", "position", "INTEGER NOT NULL DEFAULT 0")
         self._ensure_column(
             connection,
             "processing_jobs",

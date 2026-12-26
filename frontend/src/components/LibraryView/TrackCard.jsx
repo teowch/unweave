@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import Cover from '../common/Cover'
+import Icon from '../common/Icon'
 import { Wave } from '../common/Wave'
 import { combined, envelope } from '../../services/wave'
 import { read, clock, mixDescription } from '../../services/studio'
@@ -7,7 +8,7 @@ import { formatProjectDate, mixVolumes } from '../../services/listening'
 import { resolveMix } from '../../services/parts'
 import { getWaveform } from '../../services/api'
 
-export default function TrackCard({ item, recent, action }) {
+export default function TrackCard({ item, recent, action, selected }) {
   const [data, setData] = useState(null)
   const mix = useMemo(() => {
     const saved = read('mix:' + item.id, {})
@@ -35,9 +36,11 @@ export default function TrackCard({ item, recent, action }) {
     <button
       className={'track-card ' + (recent ? 'resume' : 'songline')}
       data-do="open"
-      aria-label={'Open mix for ' + item.name}
+      aria-label={(selected === undefined ? 'Open mix for ' : 'Select ') + item.name}
+      aria-pressed={selected}
       {...action}
     >
+      {selected !== undefined && <span className="song-check">{selected && <Icon name="check" size={14} />}</span>}
       <Cover song={item} />
       {recent ? (
         <span
@@ -64,13 +67,13 @@ export default function TrackCard({ item, recent, action }) {
           </span>
         </span>
       ) : (
-        <span className="line-info">
-          <strong>{item.name}</strong>
-          <span className="small">
-            {formatProjectDate(item.date)}
-            {duration > 0 && ' · ' + clock(duration)}
+        <>
+          <span className="line-info">
+            <strong>{item.name}</strong>
+            <span className="small">{formatProjectDate(item.date)}</span>
           </span>
-        </span>
+          {duration > 0 && <span className="small tabular">{clock(duration)}</span>}
+        </>
       )}
     </button>
   )
