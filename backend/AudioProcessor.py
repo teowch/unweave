@@ -3,6 +3,7 @@ AudioProcessor: Stateless executor for audio separation modules.
 Handles the actual audio processing using the audio-separator library.
 """
 from services.log_interceptor import intercept
+import gc
 import os
 import logging
 import json
@@ -14,6 +15,12 @@ import soundfile as sf
 from typing import Dict, Optional, Callable
 
 from utils.onnxruntime_compat import ensure_onnxruntime_compat
+from utils import mac_runtime
+
+if sys.platform == "darwin":
+    mac_runtime.configure_environment(os.environ)
+    import torch
+    mac_runtime.configure_threads(torch)
 
 ensure_onnxruntime_compat()
 
@@ -65,13 +72,21 @@ class StudioSeparator(Separator):
         fetch(path=path, progress=report, **spec)
 
     def load_model(self, model_filename):
-        # Free the previous model before allocating the next stage's weights.
-        self.model_instance = None
         super().load_model(model_filename)
+        # audio-separator 0.41.1 prepends the same Demucs import path on every load.
+        # Keep the first copy available for deserialization.
+        if (model_filename.endswith(".yaml") and Path(sys.path[0]).name == "uvr_lib_v5"
+                and sys.path[0] in sys.path[1:]):
+            sys.path.pop(0)
+
         # 0.41.1 drops quiet tracks below 1e-6. Preserve the actual samples
         # when a song lacks a part, keeping all tracks the same length.
         instance = self.model_instance
-        original = weakref.WeakMethod(instance.write_audio)
+        # 0.41.1's write_audio wrapper calls librosa.get_duration(filename=...)
+        # just for logging. Its deprecation handler inspects every stack frame,
+        # loading the lazy samplerate dylib and retaining audio until cyclic GC.
+        writer = instance.write_audio_soundfile if instance.use_soundfile else instance.write_audio_pydub
+        original = weakref.WeakMethod(writer)
         output_dir, rate = instance.output_dir, instance.sample_rate
 
         def write_track(stem_path, stem_source):
@@ -84,6 +99,18 @@ class StudioSeparator(Separator):
                 original()(stem_path, stem_source)
 
         instance.write_audio = write_track
+
+    def release_model(self):
+        # 0.41.1 clears the cache while the RoFormer weights are still live,
+        # and skips that cleanup entirely if inference raises.
+        self.model_instance = None
+        if self.torch_device.type == "mps":
+            import torch
+            gc.collect()
+            try:
+                torch.mps.empty_cache()
+            except RuntimeError:
+                logger.warning("Failed to release the MPS cache", exc_info=True)
 
 
 class SilentVocalTrack(ValueError):
@@ -148,20 +175,30 @@ class AudioProcessor:
         # Set output directory
         self.separator.output_dir = output_dir
         
-        # Load model - wrap with intercept to capture download progress
-        logger.info(f"Loading model: {config['model']} for {module_name}")
-        with intercept(interceptor_callback, event_type="model_download"):
-            self.separator.load_model(model_filename=config["model"])
-        
-        # Run separation - wrap with intercept to capture processing progress
-        logger.info(f"Processing module: {module_name}...")
-        with intercept(interceptor_callback, event_type="processing"):
-            written = self.separator.separate(
-                input_path,
-                custom_output_names=config["custom_output_names"]
-            )
+        hint = " Try CPU in Settings → System → GPU setup." if self.provider == "MPS" else ""
+        written = None
+        try:
+            mac_runtime.record_stage(module_name, "loading", self.provider)
+            logger.info(f"Loading model: {config['model']} for {module_name}")
+            with intercept(interceptor_callback, event_type="model_download"):
+                self.separator.load_model(model_filename=config["model"])
+
+            mac_runtime.record_stage(module_name, "separating", self.provider)
+            logger.info(f"Processing module: {module_name}...")
+            with intercept(interceptor_callback, event_type="processing"):
+                written = self.separator.separate(
+                    input_path,
+                    custom_output_names=config["custom_output_names"]
+                )
             if not written:
-                raise RuntimeError(f"{module_name} failed to separate the audio. Check the input and available memory.")
+                raise RuntimeError(f"{module_name} failed to separate the audio. Check the input and available memory.{hint}")
+        except SystemExit as exc:
+            # MDXCSeparator.load_model calls sys.exit on a torch RuntimeError.
+            # Convert it to a normal job failure so recovery can finish the batch.
+            raise RuntimeError(f"Could not load the {module_name} model on {self.provider}.{hint}") from exc
+        finally:
+            self.separator.release_model()
+            mac_runtime.record_stage(module_name, "released" if written else "failed", self.provider)
         
         # Map and return output paths
         outputs = {}

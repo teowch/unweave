@@ -111,7 +111,7 @@ export default function SetupView({ required, onSetupComplete }) {
               <label key={item.device} className="flex">
                 <input type="radio" name="device" value={item.device} checked={device === item.device} onChange={() => setDevice(item.device)} />
                 <span><strong>{item.name}</strong>
-                  {item.device !== 'cpu' && <span className="recommended">Recommended</span>}
+                  {item.recommended && <span className="recommended">Recommended</span>}
                   <small>{item.device === 'cpu' ? 'Slower processing' : item.device.toUpperCase() + ' acceleration'}</small>
                 </span>
                 <span className="push">{item.bytes ? size(item.bytes) : 'Installed'}</span>

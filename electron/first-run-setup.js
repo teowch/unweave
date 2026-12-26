@@ -53,7 +53,13 @@ async function initialize(reload) {
 
 async function hardware() {
     if (!native) return detectGpu();
-    const name = { mps: 'Apple Silicon', rocm: 'AMD Radeon', cuda: 'NVIDIA' }[packages.provider];
+    if (packages.provider === 'mps') {
+        return {
+            card: { name: 'Apple GPU (experimental)' },
+            note: 'Start with CPU on Mac. GPU acceleration shares memory with other apps and may affect responsiveness.',
+        };
+    }
+    const name = { rocm: 'AMD Radeon', cuda: 'NVIDIA' }[packages.provider];
     return name ? { card: { name } } : {};
 }
 
@@ -64,6 +70,8 @@ async function getPlan() {
     const options = [];
     if (card) options.push(choice(native ? packages.provider : 'cuda', card.name));
     options.push(choice('cpu', 'CPU'));
+    if (packages.provider === 'mps') options.reverse();
+    if (card) options[0].recommended = true;
     return { options, note, current: current?.device, error, running: Boolean(running), installingDevice };
 }
 

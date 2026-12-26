@@ -125,13 +125,15 @@ def install(folder, device):
 
 
 def launch(folder, device):
+    os.environ['UNWEAVE_DEVICE'] = device
     if sys.platform == 'win32':
         shared = folder / 'common'
         sys.path[1:1] = [str(folder / device), str(shared)]
         os.environ['UNWEAVE_FFMPEG'] = str(shared / 'ffmpeg-9.1-essentials_build' / 'bin')
     elif sys.platform == 'darwin':
+        from utils.mac_runtime import start_diagnostics
         os.environ['PATH'] += ':/opt/homebrew/bin:/usr/local/bin'
-    os.environ['UNWEAVE_DEVICE'] = device
+        start_diagnostics(folder.parent)
     if device == 'cpu':
         os.environ['CUDA_VISIBLE_DEVICES'] = '-1'
     runpy.run_path(str(BACKEND / 'api.py'), run_name='__main__')
