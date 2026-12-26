@@ -170,6 +170,8 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
           await fs.writeFile(info.outputPath('completed.json'), JSON.stringify(completed, null, 2));
           await expect(desktop.page.getByRole('dialog', { name: 'Recover interrupted processing?' })).toHaveCount(0);
           await expect(desktop.page.getByRole('button', { name: /^Open mix/ })).toHaveCount(1);
+          await desktop.page.getByRole('button', { name: 'Show tracks' }).click();
+          await expect(desktop.page.locator('.job.finished .part-list')).toBeVisible();
           await expect(desktop.page.locator('.job.finished .part-list span')).toHaveCount(5);
           await expect(desktop.page.locator('.job.finished .part-list')).toContainText('Instrumental');
           await expect(desktop.page.locator('.job.finished .part-list small')).toHaveCount(1);
@@ -177,7 +179,8 @@ for (const action of ['safe resume', 'rerun from source', 'discard']) {
           await desktop.page.getByRole('button', { name: /^Open mix/ }).click();
           await expect(desktop.page).toHaveURL(new RegExp(`/library/${interrupted.job.project_id}$`));
           await expect(desktop.page.locator('.stem-row')).toHaveCount(4);
-          await expect(desktop.page.locator('.stem-row[data-stem*="_htdemucs."]')).toHaveCount(4);
+          await expect(desktop.page.locator('.stem-row[data-stem*="_htdemucs."]')).toHaveCount(3);
+          await expect(desktop.page.getByLabel('Vocals source')).toHaveValue('base_vocals.vocal.flac');
         });
       }
       expect(desktop.rendererErrors).toEqual([]);

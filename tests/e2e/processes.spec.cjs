@@ -49,6 +49,16 @@ test('new songs and Separate more share a queue and mixer sessions survive resta
     await page.locator('dialog details summary').click();
     await expect(page.locator('dialog details')).toContainText('Vocals and instrumental');
     await button('View processes').click();
+    const confirmQuit = page.getByRole('alertdialog', { name: 'Quit Unweave?' });
+    await window.evaluate(win => win.close());
+    await expect(confirmQuit).toContainText('2 queued requests');
+    await expect(button('Keep open')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirmQuit).toBeHidden();
+    await app.evaluate(({ app }) => app.quit());
+    await expect(confirmQuit).toBeVisible();
+    await button('Keep open').click();
+    await expect(confirmQuit).toBeHidden();
     await button('Process next · First').click();
     const next = page.getByRole('list', { name: 'Up next' }).getByRole('listitem').first();
     await expect(next).toContainText('Separate more');
@@ -68,9 +78,9 @@ test('new songs and Separate more share a queue and mixer sessions survive resta
     await page.locator('button.job.finished').click();
     await expect(page.locator('.stem-row')).toHaveCount(6);
     const vocals = page.getByLabel('Vocals source');
-    await expect(vocals).toHaveValue('vocals_htdemucs_6s.vocal.flac');
-    await expect(vocals).toContainText('Recommended');
-    await vocals.selectOption('base_vocals.vocal.flac');
+    await expect(vocals).toHaveValue('base_vocals.vocal.flac');
+    await expect(vocals.locator('option:checked')).toHaveAttribute('data-badge', 'Recommended');
+    await vocals.selectOption('vocals_htdemucs_6s.vocal.flac');
     await expect(page.getByLabel('Vocals volume')).toHaveValue('0.72');
     await expect(page.locator('.stem-row')).toHaveCount(6);
     await window.evaluate(win => win.setSize(900, 600));
@@ -91,7 +101,7 @@ test('new songs and Separate more share a queue and mixer sessions survive resta
     await desktop.closeApp();
     await desktop.launch();
     await tab('Mixer').click();
-    await expect(desktop.page.getByLabel('Vocals source')).toHaveValue('base_vocals.vocal.flac');
+    await expect(desktop.page.getByLabel('Vocals source')).toHaveValue('vocals_htdemucs_6s.vocal.flac');
     await expect(desktop.page.getByLabel('Vocals volume')).toHaveValue('0.72');
     await expect(desktop.page.locator('.stem-row')).toHaveCount(7);
     expect(desktop.rendererErrors).toEqual([]);

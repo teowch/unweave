@@ -6,7 +6,7 @@ Unweave is a local-first desktop app for separating songs into parts, practising
 
 ## Windows beta
 
-[Download Unweave Studio for Windows x64](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.1) · [Setup, compatibility and release checks](docs/desktop-release.md)
+[Download Unweave Studio for Windows x64](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.2) · [Setup, compatibility and release checks](docs/desktop-release.md)
 
 The 133 MB installer includes Python. On first launch choose CPU (399 MB) or NVIDIA CUDA (3.16 GB). Each model downloads once on first use. This unsigned beta installs alongside the alpha with a separate local library.
 
@@ -15,7 +15,7 @@ The 133 MB installer includes Python. On first launch choose CPU (399 MB) or NVI
 - Separate uploaded audio files into stems with `audio-separator` and related model backends.
 - Download and process supported URLs, including video/audio sources handled by `yt-dlp`.
 - Keep project and file state locally so the editor, library, and recovery flows can operate without cloud services.
-- Stream processing progress to the UI over SSE.
+- Follow the current separation, reorder waiting requests and open completed mixes in **Processes**.
 - Loop a passage, adjust each part and compare the result with the original recording.
 - Export a stereo WAV or a ZIP of selected parts.
 - Package the frontend, backend, Python runtime, and supporting assets into an Electron build.

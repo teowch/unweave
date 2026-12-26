@@ -1,6 +1,6 @@
 {
     "name": "unweave-studio",
-    "version": "0.2.0-beta.1",
+    "version": "0.2.0-beta.2",
     "description": "Unweave — AI Audio Stem Separator",
     "main": "main.js",
     "private": true,

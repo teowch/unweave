@@ -58,6 +58,12 @@ of Add song, that extras survive a preset change and that they can be cleared
 separately. It also checks multiple file drops, the full set of options in a
 900 × 600 window, and the draft and scroll position after a visit to Settings.
 
+`processes.spec.cjs` queues new songs and a Separate more request together. It
+checks that window close and app quit both show the waiting count, that Escape
+and Keep open preserve the queue, and that promoting or cancelling a request
+works. It verifies the default vocal source, a manual override after restart,
+and the player's position when the tracks scroll.
+
 `parts.spec.cjs` uses the demo recording and runs the six-part and four-part models in sequence.
 It checks that returning from **Compare separations** restores the Separate more dialog
 with its selections and dependencies. It also checks background separation, version
@@ -113,8 +119,8 @@ rewritten by these tests.
 
 All three assert that both recovery choices and Discard are offered after the
 real interruption. Recovered projects must contain all six stems and waveform
-JSON files, show five distinct parts with two vocal versions, and open the
-selected four-part mix. Immediately after the forced stop, the test reads a copy of the database
+JSON files, show five distinct parts with two vocal versions under **Show tracks**, and open the
+four-part mix with vocal isolation selected. Immediately after the forced stop, the test reads a copy of the database
 and its journal so SQLite can roll back an unfinished write without changing
 the test library. Snapshots, checksums, screenshots, logs and traces are kept
 in `test-results` for diagnosis.

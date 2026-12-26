@@ -1,22 +1,24 @@
-# Unweave Studio 0.2.0 beta 1
+# Unweave Studio 0.2.0 beta 2
 
 ## Installing on Windows x64
 
-Download the [Windows beta](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.1). The installer is unsigned. Compare its SHA-256 digest with the release checksum before running it. The installer is per user. No system Python, pip, CUDA toolkit or administrator access is required for the app. Graphics drivers are a separate prerequisite.
+Download the [Windows beta](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.2). The installer is unsigned. Compare its SHA-256 digest with the release checksum before running it. The installer is per user. No system Python, pip, CUDA toolkit or administrator access is required for the app. Graphics drivers are a separate prerequisite.
 
 The beta uses its own installation directory and library. Keep your alpha installation and back up its library before uninstalling it. This beta does not automatically import the alpha library. The app stores songs, models and engines under the Electron user data directory, normally `%APPDATA%\unweave-studio`. Back up the library before removing the profile.
 
-### Next Windows build (unreleased)
+### What's new in beta 2
 
 - The uninstaller keeps the current account’s profile by default. Confirming removal twice deletes the local song library, mixes, settings, engines and models. Original files outside the profile are unaffected. Upgrades and ordinary silent uninstalls preserve the profile.
 - Setup marks a compatible GPU as **Recommended**. Expand **Details** to see which package is downloading or installing and how many packages passed verification.
 - **Processes** shows the current separation, waiting requests and up to 25 recent results. **Add song** and **Separate more** use the same queue. Clearing the list keeps the songs. If a separation needs recovery, use the recovery dialog. Other retryable errors appear under **Stopped**.
 - Closing the window during processing prompts you to **Keep open** or **Quit now**. Escape keeps processing. Quitting interrupts the current separation and removes waiting requests. You can review interrupted work on the next launch if Unweave saved a recovery record.
-- **Mixer** returns to the last song you opened. Use **Not in mix** to add an available part or the source selector beneath an instrument to switch versions while keeping the mix controls.
+- **Mixer** returns to the last song you opened. Use **Add to mix** to bring back a part or the source selector beneath an instrument to switch versions while keeping its mix controls.
+- When available, the mixer defaults to **Vocal isolation** for vocals and the six-part versions of drums and bass. On upgrade from beta 1, unlocked tracks with several versions may switch to these defaults. Review the sources before exporting a saved mix.
+- Light mode now applies to the packaged app and its window controls.
 
 ### Download and disk budget
 
-All sizes below use decimal units. The published alpha installer was 1,149,581,829 bytes. The Windows beta installer is 133,232,297 bytes, an 88.4% reduction. It contains Electron, the renderer, the backend and a standalone Python 3.12.16 interpreter. The unpacked application occupies about 414 MB.
+All sizes below use decimal units. The Windows beta 2 installer is about 133 MB. It contains Electron, the renderer, the backend and a standalone Python 3.12.16 interpreter. The unpacked application occupies about 414 MB.
 
 | Choice | Engine download | Allow during setup | Total download through first six-part separation |
 | --- | ---: | ---: | ---: |

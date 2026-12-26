@@ -77,6 +77,7 @@ class Desktop {
     await fs.writeFile(marker, JSON.stringify({ completedAt: new Date().toISOString() }));
     this.env = { ...process.env, NODE_ENV: 'development', FLASK_DEBUG: 'false',
       PYTHONUNBUFFERED: '1', LIBRARY_PATH: this.library,
+      UNWEAVE_E2E_CACHE: path.join(this.workspace, 'vite-cache'),
       UPLOAD_PATH: path.join(this.workspace, 'uploads'), UNWEAVE_SETUP_MARKER: marker,
       BACKEND_PORT: this.backendPort, PORT: this.backendPort,
       FRONTEND_PORT: this.frontendPort, VITE_BACKEND_URL: this.backendUrl };
@@ -116,7 +117,11 @@ class Desktop {
     try {
       await this.app.context().tracing.stop({ path: this.info.outputPath(`trace-${this.launchNumber}.zip`) });
     } finally {
+      // A forced backend interruption can leave the renderer showing active work.
+      const confirm = this.page?.getByRole('button', { name: 'Quit now', exact: true })
+        .click({ timeout: 5000 }).catch(() => {});
       await this.app.close();
+      await confirm;
       this.app = null;
     }
   }

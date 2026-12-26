@@ -35,6 +35,7 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
   await fs.writeFile(setupMarker, JSON.stringify({ completedAt: new Date().toISOString() }));
   const env = { ...process.env, NODE_ENV: 'development', FLASK_DEBUG: 'false',
     PYTHONUNBUFFERED: '1', LIBRARY_PATH: library,
+    UNWEAVE_E2E_CACHE: path.join(workspace, 'vite-cache'),
     UPLOAD_PATH: path.join(workspace, 'uploads'), UNWEAVE_SETUP_MARKER: setupMarker,
     BACKEND_PORT: backendPort, FRONTEND_PORT: frontendPort, PORT: backendPort,
     VITE_BACKEND_URL: backendUrl };
@@ -111,7 +112,7 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
     await expect(page).toHaveURL(new RegExp(`/library/${projectId}$`));
     await expect(page.locator('.stem-row:visible')).toHaveCount(6);
     await expect(page.getByTitle('Play', { exact: true })).toBeEnabled();
-    const row = page.locator('.stem-row').filter({ has: page.getByTitle('bass_htdemucs_6s.bass.flac', { exact: true }) });
+    const row = page.locator('.stem-row[data-stem="bass_htdemucs_6s.bass.flac"]');
     const bassAudio = page.locator('audio[data-stem="bass_htdemucs_6s.bass.flac"]');
     const original = page.locator('audio:not([data-stem$=".flac"])');
     await page.getByTitle('Play', { exact: true }).click();
