@@ -3,10 +3,43 @@
 .studio .stem-shape path {stroke:var(--tone)}
 .studio .stem-shape .played {stroke:color-mix(in srgb,var(--tone) 55%,var(--base))}
 .studio .quiet .stem-shape {opacity:.3; filter:grayscale(75%)}
-.studio button.pname {padding:0; min-width:0; text-align:left; white-space:normal; justify-content:start; overflow-wrap:anywhere}
-.studio .pname span {min-width:0}
+.studio .part-identity {
+  display:flex;align-items:center;gap:4px;min-width:0;
+}
+.studio .part-label {flex:1;min-width:0}
+.studio .part-label .pname {min-height:26px;overflow-wrap:anywhere}
+.studio .part-label:has(.source-picker) .pname {min-height:21px}
+.studio .part-label:has(.source-picker) .glyph {height:20px}
 .studio .pname .glyph {flex:none}
-.studio .browser-toggle {color:var(--sub);font-weight:500;padding-inline:7px; font-size:12.5px}
+.studio .stem-name {display:flex;align-items:center;gap:6px;min-width:0}
+.studio .stem-lock {flex:none;color:var(--sub)}
+.studio button.stem-options {
+  position:relative;flex:none;padding:0;width:30px;min-height:30px;color:var(--sub);border:none;
+}
+.studio .stem-options circle {fill:currentColor}
+.studio .stem-options::after {
+  content:"";position:absolute;left:calc(100% + var(--gap) / 2);height:16px;border-right:1px solid var(--line);pointer-events:none;
+}
+.studio button.stem-options:is([aria-expanded=true],:focus-visible,:enabled:hover) {
+  background:color-mix(in srgb,var(--tone) 13%,transparent);color:var(--tone);
+}
+@container (min-width:591px) {
+  .studio.workspace .mixer {--name:clamp(168px,18cqw,190px)}
+}
+@container (max-width:1160px) {
+  .studio .stem-row .pname {font-size:13px;gap:6px}
+  .studio .stem-row .glyph {width:22px}
+}
+@container (max-width:590px) {
+  .studio .stem-options::after {display:none}
+}
+.studio .song .mix-summary {
+  display:flex;gap:4px;max-width:100%;min-height:0;padding:0;border:0;border-radius:3px;font-weight:400;
+}
+.studio .mix-summary span:first-child {overflow:hidden;text-overflow:ellipsis}
+.studio .mix-summary:not(:disabled):hover {background:transparent;color:var(--ac)}
+.studio .separate-more {color:var(--sub);font-weight:500;padding-inline:7px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.studio .mixer-bar:not(:has(.reset-mix)) .separate-more {margin-inline-start:auto}
 .studio .mixer-bar {gap:4px}
 .studio .loopLabel {z-index:1}
 .studio .ticks .cue-time {z-index:2}
@@ -20,6 +53,95 @@
 .studio .return-mix {min-height:100%}
 .studio .mixer.compare {min-height:210px}
 @container (max-width:420px) {
-  .studio .browser-toggle {padding-inline:4px}
-  .studio .browser-toggle svg {display:none}
+  .studio .separate-more {padding-inline:4px}
+  .studio .separate-more svg {display:none}
+}
+
+/* Constrain just the listening workspace. Export still scrolls as a page. */
+.main-route-content > .studio.workspace:has(.mixer) {
+  flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;
+}
+.studio.workspace :is(.song-header,.console,.mixer-bar,.mixhead) {flex-shrink:0}
+.studio.workspace .mixer {display:flex;flex-direction:column;flex:1 1 0;min-height:0}
+/* Leave room for the first corner button, but keep scrolling rows under the header. */
+.studio.workspace .parts {
+  --corner:12px;
+  min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
+  margin-inline-start:calc(-2 * var(--corner));margin-block-start:calc(-1 * var(--corner));
+  padding-inline-start:var(--corner);padding-block-start:var(--corner);
+  clip-path:polygon(0 0, calc(2 * var(--corner)) 0, calc(2 * var(--corner)) var(--corner),
+    100% var(--corner), 100% 100%, 0 100%);
+}
+.studio.workspace .stem-row {position:relative;padding-inline-start:var(--corner)}
+.studio.workspace .remove-part {
+  position:absolute;left:0;top:-1px;translate:-50% -50%;z-index:1;
+  width:calc(2 * var(--corner));height:calc(2 * var(--corner));min-height:0;
+  padding:0;border:0;border-radius:50%;color:var(--tone);outline-color:currentColor;outline-offset:-2px;
+}
+.studio.workspace .remove-part svg {
+  width:19px;height:19px;padding:1px;background:var(--weak);
+  border:1px solid currentColor;border-radius:50%;stroke-width:2.2;
+}
+@media (hover:hover) and (pointer:fine) {
+  .studio.workspace .remove-part {opacity:0;pointer-events:none}
+}
+/* The menu renders outside the mixer. Keep its row active until it closes. */
+.studio .parts:not(:has([data-menu-open])) .stem-row:is(:hover,:has(:focus-visible)),
+.studio .stem-row[data-menu-open] {
+  background:color-mix(in srgb,var(--weak) 40%,transparent);
+  & .remove-part {opacity:1;pointer-events:auto}
+}
+.studio.workspace .remove-part:not(:disabled):hover {background:transparent}
+.studio.workspace .remove-part:hover svg {background:color-mix(in srgb,currentColor 15%,var(--stage))}
+@container (max-width:780px) {
+  .studio.workspace .mixer {padding-inline-start:24px}
+}
+@media (hover:none), (pointer:coarse) {
+  .studio.workspace .mixer {padding-inline-start:max(34px,var(--edge))}
+  .studio.workspace .parts {--corner:17px}
+  .studio button.stem-options {width:44px;min-height:44px}
+  @container (min-width:591px) and (max-width:710px) {
+    .studio.workspace .mixer {--name:146px}
+  }
+}
+.studio.workspace .mixhead {overflow:hidden;scrollbar-gutter:stable}
+.studio.workspace .unused-parts {
+  position:relative;container-type:inline-size;flex:1 1 0;min-width:0;gap:8px;white-space:nowrap;font-size:12px;color:var(--sub);
+  border-inline-start:1px solid var(--line);margin-inline-start:6px;padding-inline-start:14px;
+}
+.studio.workspace .unused-instruments {
+  position:relative;display:flex;flex-wrap:wrap;min-width:0;gap:6px 8px;
+}
+.studio.workspace .mix-hint, .studio.workspace .empty-parts {font-size:14px;color:var(--sub)}
+.studio.workspace .mix-hint {
+  position:absolute;top:calc(100% + 12px);left:24px;display:flex;align-items:flex-end;gap:8px;
+  width:max-content;max-width:calc(100vw - 80px);white-space:normal;
+}
+.studio.workspace .mix-hint svg {color:var(--ac);margin-bottom:5px}
+.studio.workspace .unused-parts button {
+  max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  gap:6px;min-height:28px;padding:3px 7px 3px 9px;font-weight:500;color:var(--ink);
+  border-color:color-mix(in srgb,var(--tone) 34%,var(--line));
+  background:color-mix(in srgb,var(--tone) 8%,var(--base));
+}
+.studio.workspace .unused-parts button svg {color:var(--tone);stroke-width:2}
+.studio.workspace .unused-parts button:focus-visible {outline-color:var(--tone);outline-offset:-2px}
+.studio.workspace .unused-parts button:hover {
+  border-color:var(--tone);background:color-mix(in srgb,var(--tone) 16%,var(--base));
+}
+@container (max-width:690px) {
+  .studio.workspace .unused-instruments {gap:5px 4px}
+  .studio.workspace .unused-parts button {gap:4px;padding-inline:6px 4px;font-size:12px}
+}
+@container (min-width:781px) and (max-width:960px) {
+  .studio.workspace .mixer-bar {gap:5px}
+  .studio.workspace .unused-parts {padding-inline-start:9px;margin-inline-start:3px}
+  .studio.workspace .mixer-bar :is(.reset-mix,.separate-more) {padding-inline:5px}
+}
+@container (max-width:780px) {
+  .studio.workspace .unused-parts {order:1;flex-basis:100%;border:none;margin:0;padding:0}
+}
+@media (max-width:420px) {
+  .studio.workspace .unused-parts {flex-wrap:wrap;gap:5px}
+  .studio.workspace .unused-instruments {display:contents}
 }

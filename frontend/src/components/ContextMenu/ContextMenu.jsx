@@ -2,18 +2,17 @@ import { useLayoutEffect, useEffect, useRef } from 'react';
 import './ContextMenu.css';
 
 // Shared menu controlled by ContextMenuProvider.
-function ContextMenu({ visible, x, y, items, onClose }) {
+function ContextMenu({ x, y, items, trigger, tone, onClose }) {
     const menuRef = useRef(null);
 
     useEffect(() => {
         const handleClickOutside = (e) => {
-            if (menuRef.current && !menuRef.current.contains(e.target)) {
+            if (menuRef.current && !menuRef.current.contains(e.target) && !trigger?.contains(e.target)) {
                 onClose();
             }
         };
 
-        if (!visible) return
-        const previous = document.activeElement
+        const previous = trigger || document.activeElement
         const keys = e => {
             const buttons = [...menuRef.current.querySelectorAll('button:enabled')]
             if (e.key === 'Escape' || e.key === 'Tab') {
@@ -26,6 +25,8 @@ function ContextMenu({ visible, x, y, items, onClose }) {
         }
         menuRef.current.querySelector('button:enabled')?.focus({ preventScroll: true })
         document.addEventListener('keydown', keys)
+        window.addEventListener('resize', onClose)
+        window.addEventListener('scroll', handleClickOutside, true)
         const timeoutId = setTimeout(() => {
             document.addEventListener('pointerdown', handleClickOutside);
         }, 0);
@@ -34,42 +35,26 @@ function ContextMenu({ visible, x, y, items, onClose }) {
             clearTimeout(timeoutId);
             document.removeEventListener('keydown', keys);
             document.removeEventListener('pointerdown', handleClickOutside);
+            window.removeEventListener('resize', onClose);
+            window.removeEventListener('scroll', handleClickOutside, true);
         };
-    }, [onClose, visible]);
+    }, [onClose, trigger]);
 
     // Position the measured DOM element before painting.
     useLayoutEffect(() => {
-        if (!visible || !menuRef.current) return;
-
         const menu = menuRef.current;
-        const menuRect = menu.getBoundingClientRect();
-        const viewportWidth = window.innerWidth;
-        const viewportHeight = window.innerHeight;
-
-        let adjustedX = x;
-        let adjustedY = y;
-
-        // Adjust horizontal position if menu overflows right edge
-        if (x + menuRect.width > viewportWidth) {
-            adjustedX = viewportWidth - menuRect.width - 10;
-        }
-
-        // Adjust vertical position if menu overflows bottom edge
-        if (y + menuRect.height > viewportHeight) {
-            adjustedY = viewportHeight - menuRect.height - 10;
-        }
-
-        menu.style.left = `${Math.max(0, adjustedX)}px`;
-        menu.style.top = `${Math.max(0, adjustedY)}px`;
-    }, [visible, x, y, items]);
-
-    if (!visible) return null;
+        const edge = 8;
+        const left = Math.min(x, window.innerWidth - menu.offsetWidth - edge);
+        const top = Math.min(y, window.innerHeight - menu.offsetHeight - edge);
+        menu.style.left = `${Math.max(edge, left)}px`;
+        menu.style.top = `${Math.max(edge, top)}px`;
+    }, [x, y, items]);
 
     // Handle item click
     const handleItemClick = (item) => {
         if (item.disabled) return;
 
-        // Call the item's onClick handler
+        trigger?.focus({ preventScroll: true });
         if (item.onClick) {
             item.onClick();
         }
@@ -82,11 +67,11 @@ function ContextMenu({ visible, x, y, items, onClose }) {
     return (
         <div
             ref={menuRef}
-            className="context-menu"
-            style={{
-                left: `${x}px`,
-                top: `${y}px`
-            }}
+            className={tone ? 'context-menu track-menu' : 'context-menu'}
+            id={trigger && trigger.id + '-actions'}
+            role={trigger && 'group'}
+            aria-labelledby={trigger?.id}
+            style={{ '--tone': tone }}
         >
             {items.map((item, index) => {
                 // Render separator
@@ -102,6 +87,7 @@ function ContextMenu({ visible, x, y, items, onClose }) {
                         onClick={() => handleItemClick(item)}
                         disabled={item.disabled}
                     >
+                        {item.icon}
                         {item.label}
                     </button>
                 );

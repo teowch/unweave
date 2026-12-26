@@ -4,7 +4,14 @@
 
 Download the [Windows beta](https://github.com/teowch/unweave/releases/tag/v0.2.0-beta.1). The installer is unsigned. Compare its SHA-256 digest with the release checksum before running it. The installer is per user. No system Python, pip, CUDA toolkit or administrator access is required for the app. Graphics drivers are a separate prerequisite.
 
-The beta uses its own installation directory and library. Keep your alpha installation and back up its library before uninstalling it. This beta does not automatically import the alpha library. The app stores songs, models and engines under the Electron user data directory, normally `%APPDATA%\Unweave Studio`. Removing the library deletes local projects.
+The beta uses its own installation directory and library. Keep your alpha installation and back up its library before uninstalling it. This beta does not automatically import the alpha library. The app stores songs, models and engines under the Electron user data directory, normally `%APPDATA%\unweave-studio`. Back up the library before removing the profile.
+
+### Next Windows build (unreleased)
+
+- The uninstaller keeps the current account’s profile by default. Confirming removal twice deletes the local song library, mixes, settings, engines and models. Original files outside the profile are unaffected. Upgrades and ordinary silent uninstalls preserve the profile.
+- Setup marks a compatible GPU as **Recommended**. Expand **Details** to see which package is downloading or installing and how many packages passed verification.
+- **Processes** shows the current separation, waiting requests and up to 25 recent results. **Add song** and **Separate more** use the same queue. Clearing the list keeps the songs. Waiting requests stay in the current session. Keep Unweave open until they start.
+- **Mixer** returns to the last song you opened. Use **Not in mix** to add an available part or the source selector beneath an instrument to switch versions while keeping the mix controls.
 
 ### Download and disk budget
 
@@ -60,6 +67,17 @@ $exe = 'dist-electron/release/win-unpacked/Unweave Studio.exe'
 $fixture = 'path/to/local-test-input.wav'
 node tests/release-smoke.cjs $exe $fixture cpu
 node tests/release-smoke.cjs $exe $fixture cuda
+```
+
+Two Windows checks exercise NSIS in disposable folders under `test-results`. Pass the installed electron-builder tools from the local cache. The first stops the real payload copy and verifies every file on retry. The second scripts the uninstall prompts against a temporary profile. Neither check registers or removes a Windows installation.
+
+```powershell
+$cache = Join-Path $env:LOCALAPPDATA 'electron-builder/Cache/nsis'
+$nsis = Join-Path $cache 'nsis-3.0.4.1/makensis.exe'
+$plugins = Join-Path $cache 'nsis-resources-3.4.1/plugins/x86-unicode'
+$installer = Get-ChildItem dist-electron/release -Filter '*-windows-x64.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+node tests/install-interruption.cjs $installer.FullName $nsis $plugins
+node tests/uninstall-smoke.cjs (Split-Path $exe) $nsis
 ```
 
 For release qualification also run against the payload extracted from the NSIS installer. Check cancellation, retry, preflight, device reporting, separation, six loaded mix tracks, WAV export and relaunch. The CUDA qualification machine used an NVIDIA GeForce RTX 5070 with driver 617.42. All six model paths were exercised using short non-musical input. These are functional checks. Listening quality, long tracks, other GPU generations and low-memory systems need additional testing.

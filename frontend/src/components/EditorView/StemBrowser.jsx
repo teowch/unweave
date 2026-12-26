@@ -1,16 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { groupParts } from '../../services/parts'
+import SourcePicker from './SourcePicker'
 import { tone } from '../../services/studio'
 import { LockIcon } from '../common/Icons'
 import Icon from '../common/Icon'
 import SeparateMore from './SeparateMore'
 import './Parts.css'
 
-function Part({ group, ids, states, change, download, added, icons }) {
-  const { label, type, versions } = group
-  const [preferred, setPreferred] = useState(null)
-  const active = versions.find(({ id }) => ids.includes(id))
-  const current = active || versions.find(({ id }) => id === preferred) || versions[0]
+function Part({ group, states, change, download, added, icons }) {
+  const { label, type, versions, active, preferred } = group
+  const [pending, setPending] = useState(null)
+  const current = active || versions.find(({ id }) => id === pending) || preferred
   const locked = !!active && states[current.id]?.locked
   const fresh = versions.some(({ id }) => added.includes(id))
   const title = locked ? 'Unlock ' + label + ' in the mixer to make changes' : current.id
@@ -23,7 +22,7 @@ function Part({ group, ids, states, change, download, added, icons }) {
           checked={!!active}
           disabled={locked}
           onChange={() => {
-            setPreferred(current.id)
+            setPending(current.id)
             if (active) change(current.id, null)
             else change(null, current.id)
           }}
@@ -36,20 +35,11 @@ function Part({ group, ids, states, change, download, added, icons }) {
         {fresh && <small>{versions.length > 1 ? 'New version' : 'New'}</small>}
       </label>
       {versions.length > 1 && (
-        <select
-          aria-label={label + ' version'}
-          value={current.id}
-          title={title}
-          disabled={locked}
-          onChange={(e) => {
-            setPreferred(e.target.value)
-            if (active) change(current.id, e.target.value)
-          }}
-        >
-          {versions.map(({ id, source }) => (
-            <option key={id} value={id}>{source}{added.includes(id) ? ' · New' : ''}</option>
-          ))}
-        </select>
+        <SourcePicker label={label + ' version'} versions={versions} value={current.id}
+          locked={locked} added={added} onChange={(id) => {
+            setPending(id)
+            if (active) change(current.id, id)
+          }} />
       )}
       <button
         className="icon"
@@ -63,7 +53,7 @@ function Part({ group, ids, states, change, download, added, icons }) {
   )
 }
 
-export default function StemBrowser({ track, ids, states, change, onDownload, icons, job, suspended }) {
+export default function StemBrowser({ track, groups, ids, states, change, onDownload, icons, job, suspended }) {
   const dialog = useRef(null)
   const [downloadError, setDownloadError] = useState(false)
   // A hidden modal still blocks the rest of the window. Release it while
@@ -74,7 +64,6 @@ export default function StemBrowser({ track, ids, states, change, onDownload, ic
     node.showModal()
     return () => node.close()
   }, [suspended])
-  const more = job.page === 'more'
   const close = () => dialog.current.close()
   async function download(id) {
     setDownloadError(false)
@@ -88,37 +77,24 @@ export default function StemBrowser({ track, ids, states, change, onDownload, ic
       aria-labelledby="parts-title"
       onClose={(event) => { if (!suspended && !event.currentTarget.open) job.close() }}
       onClick={(event) => { if (event.target === event.currentTarget) close() }}
-      onCancel={(event) => {
-        if (more) {
-          event.preventDefault()
-          job.setPage('mix')
-        }
-      }}
     >
       <div className="studio parts-panel">
-        {more ? (
-          <SeparateMore track={track} job={job} back={() => job.setPage('mix')} close={close} />
+        {job.page === 'more' ? (
+          <SeparateMore track={track} job={job} close={close} />
         ) : (
           <>
             <header className="parts-heading">
-              <h2 id="parts-title" tabIndex={-1} autoFocus>Parts</h2>
-              {(track.available_modules.length > 0 || job.busy) && (
-                <button className="soft more-parts" onClick={() => job.setPage('more')}>
-                  <Icon name="separate" />
-                  {job.busy ? 'Separating' + (job.progress === null ? '…' : ' · ' + job.progress + '%') : 'Separate more'}
-                </button>
-              )}
-              <button className="icon" aria-label="Close parts" onClick={close}>
+              <h2 id="parts-title" tabIndex={-1} autoFocus>Manage stems</h2>
+              <button className="icon" aria-label="Close stem manager" onClick={close}>
                 <Icon name="close" size={20} />
               </button>
             </header>
             <section className="parts-body" aria-label="Parts in mix">
               {!track.stems.length && <p>No separated parts yet.</p>}
-              {groupParts(track.stems, ids).map((group) => (
+              {groups.map((group) => (
                 <Part
                   key={group.label}
                   group={group}
-                  ids={ids}
                   states={states}
                   change={change}
                   download={download}
@@ -127,10 +103,8 @@ export default function StemBrowser({ track, ids, states, change, onDownload, ic
                 />
               ))}
             </section>
-            {(downloadError || job.error) && (
-              <p className="parts-notice" role="alert">
-                {downloadError ? 'Could not download this file. Try again.' : job.error}
-              </p>
+            {downloadError && (
+              <p className="parts-notice" role="alert">Could not download this file. Try again.</p>
             )}
             <footer className="parts-footer">
               {track.original && (

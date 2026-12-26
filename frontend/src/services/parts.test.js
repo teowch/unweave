@@ -1,12 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { groupParts, partNames, splitInfo } from './parts.js'
+import { groupParts, mixParts, partNames, splitInfo, versionInfo } from './parts.js'
 import { mixDescription } from './studio.js'
 
 const six = 'vocals_htdemucs_6s.vocal.flac'
 const four = 'vocals_htdemucs.vocal.flac'
 const backing = 'backing_vocals.vocal.flac'
 const lead = 'lead_vocals.vocal.flac'
+const dedicated = 'base_vocals.vocal.flac'
+
+test('the recommended source and a new source are labeled independently of the active version', () => {
+  const [vocals] = mixParts([six, dedicated], [six])
+  assert.equal(vocals.active.id, six)
+  assert.equal(vocals.preferred.id, dedicated)
+  assert.equal(versionInfo(vocals.active).label, '6-part split')
+  assert.equal(versionInfo(vocals.active, true).badge, 'New')
+  assert.equal(versionInfo(vocals.preferred).label, 'Vocals and instrumental · Recommended')
+  assert.equal(versionInfo(vocals.preferred, true).badge, 'Recommended · New')
+})
+
+test('re-adding a removed part restores its version or falls back if it is unavailable', () => {
+  const lastSources = { Vocals: six }
+  const [removed] = mixParts([six, dedicated], [], lastSources)
+  assert.equal(removed.active, undefined)
+  assert.equal(removed.preferred.id, six)
+  assert.equal(mixParts([dedicated, four], [], lastSources)[0].preferred.id, dedicated)
+  assert.equal(mixParts([four], [], lastSources)[0].preferred.id, four)
+})
 
 test('versions of one instrument share a row while distinct vocal parts stay separate', () => {
   const files = [six, four, 'base_vocals.vocal.flac', backing, lead]

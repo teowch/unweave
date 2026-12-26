@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { deleteTrack, renameTrack } from '../../services/api'
 import { markRecent } from '../../services/studio'
 
-export default function SongDialog({ song, action, onSave, onClose }) {
+export default function SongDialog({ song, action, processing, onSave, onClose }) {
   const dialog = useRef()
   const field = useRef()
   const [name, setName] = useState(song.name)
@@ -17,7 +17,7 @@ export default function SongDialog({ song, action, onSave, onClose }) {
   }, [])
   async function submit(e) {
     e.preventDefault()
-    if (busy) return
+    if (busy || (remove && processing)) return
     setBusy(true)
     try {
       if (remove) {
@@ -51,6 +51,7 @@ export default function SongDialog({ song, action, onSave, onClose }) {
             <input ref={field} maxLength={80} required value={name} onChange={(e) => setName(e.target.value)} />
           </label>
         )}
+        {remove && processing && <p role="alert">Wait for this song’s separation to finish or remove it from the queue first.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="actions flex">
           <button type="button" className="soft" disabled={busy} onClick={onClose}>
@@ -58,7 +59,7 @@ export default function SongDialog({ song, action, onSave, onClose }) {
           </button>
           <button
             className={remove ? 'danger' : 'solid'}
-            disabled={busy || (!remove && (!name.trim() || name.trim() === song.name))}
+            disabled={busy || (remove && processing) || (!remove && (!name.trim() || name.trim() === song.name))}
           >
             {remove ? 'Delete' : 'Save'}
           </button>

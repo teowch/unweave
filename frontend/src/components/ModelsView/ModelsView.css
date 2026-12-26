@@ -117,6 +117,7 @@
 .model-details tbody p {margin-top: 5px; font-size: 12px}
 
 @media (max-height: 710px) {
+  .settings-page:has(.model-catalog) {padding-bottom: 16px}
   .model-catalog {--track-height: 29px; --track-gap: 4px}
   .preset-comparison {row-gap: 4px}
   .preset-comparison header {margin-top: 6px}

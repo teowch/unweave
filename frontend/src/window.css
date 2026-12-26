@@ -1,8 +1,7 @@
-/* The caption contains the same navigation as the web app. The overlay's
-   actual bounds change with DPI, zoom and maximize/restore on Windows. */
+/* Only the first row is draggable. The second row sits above the scrolling
+   route, outside the native window controls overlay. */
 body:has(#window-titlebar) {
-  /* The 1px rule must sit below the native buttons, which paint over HTML. */
-  --caption-height: calc(max(54px, env(titlebar-area-height, 0px)) + 1px);
+  --caption-height: max(42px, env(titlebar-area-height, 0px));
   --view-height: calc(100dvh - var(--caption-height));
 }
 
@@ -11,7 +10,6 @@ body:has(#window-titlebar) {
   min-height: 0;
   height: var(--caption-height);
   background: var(--top);
-  border-bottom: 1px solid var(--line);
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -46,4 +44,52 @@ body:has(#window-titlebar) {
 @media (display-mode: fullscreen) {
   #window-titlebar .nav::after {display: none}
   #window-titlebar .nav {width: 100%; margin: 0}
+}
+
+.studio.app-header {
+  background: var(--top);
+  user-select: none;
+}
+
+.studio.app-header .nav {
+  padding-block: 4px;
+  border: 0;
+}
+
+.studio .app-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(16px, 3vw, 26px);
+  padding-inline: 20px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line);
+}
+
+.studio .app-tabs a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.studio .app-tabs a:hover {color: var(--ink)}
+.studio .app-tabs a:focus-visible {outline: 2px solid var(--ac); outline-offset: 2px}
+.studio .app-tabs a[aria-current] {color: var(--ac)}
+.studio .app-tabs a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--ac);
+  border-radius: 2px 2px 0 0;
+}
+
+.studio .app-tabs span {color: var(--ac); font-size: 12px}
+
+@media (max-height: 679px) and (pointer: fine) {
+  .studio .app-tabs {min-height: 32px}
 }

@@ -72,7 +72,7 @@ export default function SeparationReview({ modules, selection, plan, onChange })
       <div aria-live="polite" aria-atomic="true">
         {extras.length > 0 && (
           <div className="extra-outputs">
-            <h3>Also in Parts</h3>
+            <h3>Also available in the mixer</h3>
             <div>
               {extras.map(({ label, alternate, versions }) => (
                 <span key={label}>

@@ -12,7 +12,3 @@
 .studio .art + .job-info {overflow-wrap:anywhere}
 .studio .job .part-list {flex-wrap:wrap}
 .studio .queue-actions {flex-wrap:wrap}
-.studio .job.finished {position:relative}
-.studio .job.finished .solid::after {content:"";position:absolute;inset:0;border-radius:12px}
-.studio .job.finished:has(.solid:hover) {border-color:var(--ac)}
-.studio .job.finished .solid:hover:not(:disabled) {filter:none}

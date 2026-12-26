@@ -53,11 +53,12 @@ class Desktop {
   }
 
   async freePort(port, host) {
-    await new Promise((resolve, reject) => {
+    // Windows can briefly retain a port after a previous worker has exited.
+    await expect.poll(() => new Promise((resolve, reject) => {
       const server = net.createServer();
-      server.once('error', () => reject(new Error(`E2E port ${port} on ${host} is occupied`)));
-      server.listen(Number(port), host, () => server.close(resolve));
-    });
+      server.once('error', error => error.code === 'EADDRINUSE' ? resolve(false) : reject(error));
+      server.listen(Number(port), host, () => server.close(() => resolve(true)));
+    }), { timeout: 5000, message: `E2E port ${port} on ${host} is occupied` }).toBe(true);
   }
 
   async ready(url, child) {

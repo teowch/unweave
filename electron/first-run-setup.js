@@ -16,6 +16,7 @@ let current;
 let error;
 let installer;
 let running;
+let installingDevice;
 let startup;
 let onCrash;
 
@@ -63,7 +64,7 @@ async function getPlan() {
     const options = [];
     if (card) options.push(choice(native ? packages.provider : 'cuda', card.name));
     options.push(choice('cpu', 'CPU'));
-    return { options, note, current: current?.device, error, running: Boolean(running) };
+    return { options, note, current: current?.device, error, running: Boolean(running), installingDevice };
 }
 
 function install(device, send) {
@@ -111,10 +112,11 @@ async function activate(device, send) {
 async function runSetup(device, send) {
     if (isDev) throw new Error('Development uses the local Python environment.');
     if (!running) {
+        installingDevice = device;
         running = activate(device, send).catch(err => {
             error = err.message;
             throw err;
-        }).finally(() => { running = null; });
+        }).finally(() => { running = null; installingDevice = undefined; });
     }
     return running;
 }

@@ -5,6 +5,12 @@ const sidecar = require('./sidecar');
 const { registerProtocol, registerScheme } = require('./protocol');
 const setup = require('./first-run-setup');
 
+// Keep the installed app's Chromium cache and preferences independent of development.
+// Tests can still supply their own isolated profile.
+if (config.isDev && !app.commandLine.hasSwitch('user-data-dir')) {
+    app.setPath('userData', path.join(app.getPath('appData'), 'unweave-studio-dev'));
+}
+
 // Register privileged schemes BEFORE app is ready
 registerScheme();
 
@@ -36,7 +42,7 @@ function windowColors(dark) {
     return {
         backgroundColor: dark ? '#15161b' : '#fcfcfe',
         titleBarOverlay: {
-            height: 54,
+            height: 42,
             color: dark ? '#1b1c23' : '#ffffff',
             symbolColor: dark ? '#cfcedc' : '#605f72',
         },

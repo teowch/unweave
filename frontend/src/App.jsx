@@ -11,6 +11,7 @@ import Header, { PageHeader } from './components/common/Header'
 import Preferences from './components/SettingsView/Preferences'
 import './studio.css'
 import UploadView from './components/UploadView/UploadView'
+import ProcessesView from './components/CurrentProcessing/ProcessesView'
 import LibraryView from './components/LibraryView/LibraryView'
 import EditorView from './components/EditorView/EditorView'
 import ModelsView from './components/ModelsView/ModelsView'
@@ -44,8 +45,10 @@ const normalizeActiveJobSnapshot = (snapshot) => {
 
   const recovery = snapshot.recovery || {}
 
+  const outputs = new Map(snapshot.batches?.map((batch) => [batch.module_id, batch.output_paths]))
   const steps = Array.isArray(snapshot.steps)
-    ? [...snapshot.steps].sort((left, right) => (left.order || 0) - (right.order || 0))
+    ? snapshot.steps.map((step) => ({ ...step, outputs: outputs.get(step.id) }))
+      .sort((left, right) => (left.order || 0) - (right.order || 0))
     : []
   const currentStep = steps.find((step) => step.state === 'running')
     || steps[steps.length - 1]
@@ -56,6 +59,7 @@ const normalizeActiveJobSnapshot = (snapshot) => {
 
   return {
     jobId: snapshot.job.id,
+    additional: snapshot.job.requested_by === 'separate_more',
     projectId: snapshot.job.project_id,
     projectName: snapshot.project?.name || snapshot.job.source_name || 'Untitled Project',
     state: snapshot.job.state,
@@ -69,6 +73,7 @@ const normalizeActiveJobSnapshot = (snapshot) => {
     overallProgress,
     isFinished: snapshot.job.state === 'completed',
     canCancel: !!snapshot.can_cancel,
+    modelDownload: snapshot.model_download,
   }
 }
 
@@ -95,7 +100,33 @@ const ProjectStateScreen = ({ title, message, isRetrying = false }) => (
   </div>
 )
 
-const EditorRoute = ({ onProjectUpdated, prefs, status, checkProcessing, dismissCompleted, suspended }) => {
+function MixerRoute({ songs, loading, error, retry }) {
+  const navigate = useNavigate()
+  const recent = read('recent', []).find((id) => songs.some((song) => song.id === id))
+  if (recent) return <Navigate to={'/library/' + recent} replace />
+  return (
+    <div className="studio">
+      <section className="library">
+        <PageHeader title="Mixer" />
+        <div className="empty-library">
+          {loading ? <p role="status">Loading songs…</p> : error ? (
+            <><p role="alert">Could not load your songs.</p><button className="soft" onClick={retry}>Retry</button></>
+          ) : (
+            <>
+              <h3>{songs.length ? 'Choose a song to mix' : 'Add your first song to start mixing'}</h3>
+              <div className="flex">
+                {songs.length > 0 && <button className="solid" onClick={() => navigate('/library')}>Choose from Songs</button>}
+                <button className={songs.length ? 'soft' : 'solid'} onClick={() => navigate('/split')}>Add song</button>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+const EditorRoute = ({ onProjectUpdated, prefs, queue, suspended }) => {
   const { id } = useParams()
   const [track, setTrack] = useState(null)
   const [loadingProject, setLoadingProject] = useState(true)
@@ -223,12 +254,10 @@ const EditorRoute = ({ onProjectUpdated, prefs, status, checkProcessing, dismiss
       key={id}
       track={track}
       prefs={prefs}
-      status={status}
+      queue={queue}
       suspended={suspended}
       onProjectRefresh={() => loadProject({ silent: true })}
       onConsistencyIssue={handleConsistencyIssue}
-      checkProcessing={checkProcessing}
-      dismissCompleted={dismissCompleted}
     />
   )
 }
@@ -247,6 +276,7 @@ function App() {
   const [libraryError, setLibraryError] = useState(null)
   const [activeJob, setActiveJob] = useState(null)
   const [completedJob, setCompletedJob] = useState(null)
+  const [results, setResults] = useState(() => read('results', []))
   const [lastCompletedJob, setLastCompletedJob] = useState(null)
   const [recoveryJob, setRecoveryJob] = useState(null)
   const [recoveryPendingAction, setRecoveryPendingAction] = useState(null)
@@ -465,6 +495,12 @@ function App() {
     const completionTimeout = window.setTimeout(() => {
       refreshLibrary()
 
+      // Acknowledging a result frees the engine. Keep a short list of links
+      // separately, without retaining source paths, URLs or song names.
+      const { jobId, projectId, additional, steps } = completedJob
+      const modules = steps.filter((step) => step.kind === 'module').map((step) => step.id)
+      setResults((old) => old[0]?.jobId === jobId ? old :
+        [{ jobId, projectId, additional, modules }, ...old.filter((item) => item.jobId !== jobId)].slice(0, 25))
       setLastCompletedJob(completedJob)
       setCompletedJob(null)
     }, 0)
@@ -474,7 +510,9 @@ function App() {
     }
   }, [completedJob, refreshLibrary])
 
-  const hasGlobalProcessingState = Boolean(activeJob || lastCompletedJob)
+  useEffect(() => save('results', results), [results])
+
+  const hasGlobalProcessingState = Boolean(activeJob)
   const isRecoveryGateOpen = Boolean(recoveryJob)
 
   useLayoutEffect(() => {
@@ -563,33 +601,9 @@ function App() {
     return true
   }, [acknowledgeFinishedJob, lastCompletedJob])
 
-  useEffect(() => {
-    if (!lastCompletedJob?.projectId) {
-      return undefined
-    }
-
-    const projectPath = `/library/${lastCompletedJob.projectId}`
-    if (location.pathname !== projectPath) {
-      return undefined
-    }
-
-    let cancelled = false
-
-    const acknowledgeOnProjectPage = async () => {
-      const acknowledged = await acknowledgeFinishedJob(lastCompletedJob)
-      if (!acknowledged || cancelled) {
-        return
-      }
-
-      setLastCompletedJob(null)
-    }
-
-    acknowledgeOnProjectPage()
-
-    return () => {
-      cancelled = true
-    }
-  }, [acknowledgeFinishedJob, lastCompletedJob, location.pathname])
+  async function clearResults() {
+    if (await handleDismissCompletedState()) setResults([])
+  }
 
   const handleRecoverProcessing = useCallback(async (mode) => {
     if (!recoveryJob?.jobId) {
@@ -601,6 +615,7 @@ function App() {
 
     try {
       await recoverProcessing(recoveryJob.jobId, mode)
+      navigate('/processes', { replace: true })
       const refreshed = await hydrateActiveProcessing(recoveryJob.projectId)
 
       if (!refreshed || !RECOVERY_STATES.has(refreshed.state)) {
@@ -618,7 +633,7 @@ function App() {
     } finally {
       setRecoveryPendingAction(null)
     }
-  }, [hydrateActiveProcessing, recoveryJob])
+  }, [hydrateActiveProcessing, navigate, recoveryJob])
 
   const handleDiscardRecovery = useCallback(async () => {
     if (!recoveryJob?.jobId) {
@@ -652,6 +667,7 @@ function App() {
   }, [closeActiveSse, recoveryJob, refreshLibrary])
 
   const queue = useSeparationQueue({
+    latest: results[0],
     active: activeJob, finished: lastCompletedJob, blocked: isRecoveryGateOpen || setupRequired || completedJob,
     dismiss: handleDismissCompletedState, start: handleProcessingStarted, hydrate: hydrateActiveProcessing, refresh: refreshLibrary,
   })
@@ -663,11 +679,13 @@ function App() {
   const navigationLocked = isRecoveryGateOpen || (setupOpen && isElectron)
   const showingSettings = settingsOpen || systemOpen || setupOpen
   // Settings can cover the comparison, which can itself cover a song draft
-  // or the Parts dialog. Keep each page mounted with its own scroll position.
+  // or the Separate more dialog. Keep each page mounted with its own scroll position.
   const pagePath = showingSettings ? location.state?.from : path
   const comparing = pagePath === '/models'
   const comparison = location.state?.comparison
   const sourcePath = comparing ? comparison?.from : pagePath
+  const importing = queue.status && !queue.status.additional && !queue.status.isFinished
+  const songs = importing ? library.filter((song) => song.id !== queue.status.projectId) : library
   const suspended = showingSettings || comparing
   const closeComparison = useCallback(() => {
     if (sourcePath) navigate(-1)
@@ -703,7 +721,7 @@ function App() {
   return (
     <ContextMenuProvider>
       <div className="app-container">
-        <Header settingsOpen={settingsOpen} onSettings={toggleSettings} disabled={navigationLocked} />
+        <Header queue={queue} path={sourcePath} settingsOpen={settingsOpen} onSettings={toggleSettings} disabled={navigationLocked} />
         <main
           className={`main-content ${isRecoveryGateOpen ? 'main-content--locked' : ''}`}
           data-processing-state={hasGlobalProcessingState ? 'active' : 'idle'}
@@ -714,11 +732,13 @@ function App() {
             {!setupRequired && sourcePath && <Routes location={suspended ? sourcePath : location}>
               <Route path="/" element={<Navigate to="/library" replace />} />
               <Route path="/split" element={<UploadView queue={queue} />} />
-              <Route path="/library" element={<LibraryView items={library} refresh={refreshLibrary}
-                loading={libraryLoading} error={libraryError} queue={queue} processingError={processingRefreshError}
+              <Route path="/processes" element={<ProcessesView queue={queue} songs={library} results={results}
+                clear={clearResults} error={processingRefreshError} />} />
+              <Route path="/mixer" element={<MixerRoute songs={songs} loading={libraryLoading} error={libraryError} retry={refreshLibrary} />} />
+              <Route path="/library" element={<LibraryView items={songs} refresh={refreshLibrary}
+                loading={libraryLoading} error={libraryError} queue={queue}
                 dismiss={handleDismissCompletedState} />} />
-              <Route path="/library/:id" element={<EditorRoute suspended={suspended} prefs={prefs} status={queue.status} checkProcessing={hydrateActiveProcessing}
-                dismissCompleted={handleDismissCompletedState} onProjectUpdated={refreshLibrary} />} />
+              <Route path="/library/:id" element={<EditorRoute suspended={suspended} prefs={prefs} queue={queue} onProjectUpdated={refreshLibrary} />} />
               <Route path="*" element={<UtilityPage title="Page not found"><NotFound /></UtilityPage>} />
             </Routes>}
           </div>

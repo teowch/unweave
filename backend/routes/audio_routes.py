@@ -12,6 +12,7 @@ from functools import wraps
 from uuid import uuid4
 from datetime import datetime
 from utils.sanitize import get_ascii_prefix, sanitize_filename
+from AudioProcessor import SilentVocalTrack
 from services.import_control import ImportCancelled, can_cancel, new_import, request_cancel
 
 
@@ -67,6 +68,10 @@ def get_modules():
 @audio_bp.route('/active', methods=['GET'])
 def get_active_processing():
     active_snapshot = project_service.get_active_processing_job_snapshot()
+    download = getattr(audio_service, 'model_download', None)
+    if (active_snapshot and download and active_snapshot['job']['state'] == 'running'
+            and download['job_id'] == active_snapshot['job']['id']):
+        active_snapshot = {**active_snapshot, 'model_download': download}
     if active_snapshot and can_cancel(active_snapshot['job']['project_id']):
         active_snapshot = {**active_snapshot, 'can_cancel': True}
     return jsonify({'active_job': active_snapshot}), 200
@@ -236,9 +241,11 @@ def process_audio(processing_lease):
             with new_import(project_id):
                 result = audio_service.process_separation(project_id, filename, modules_to_run, sse_message_handler, display_name=original_display_name)
             return jsonify(result), 200
+        except SilentVocalTrack as exc:
+            return jsonify(error=str(exc), project_id=project_id, unavailable=True), 422
         except ImportCancelled as exc:
             project_service.discard_project(project_id)
-            return jsonify(error=str(exc)), 409
+            return jsonify(error=str(exc), cancelled=True), 409
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -285,9 +292,11 @@ def process_url(processing_lease):
             with new_import(project_id):
                 result = audio_service.process_url(project_id, url, modules_to_run, sse_message_handler, **options)
             return jsonify(result), 200
+    except SilentVocalTrack as exc:
+        return jsonify(error=str(exc), project_id=project_id, unavailable=True), 422
     except ImportCancelled as exc:
         project_service.discard_project(project_id)
-        return jsonify(error=str(exc)), 409
+        return jsonify(error=str(exc), cancelled=True), 409
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -314,8 +323,12 @@ def run_additional_modules(project_id, processing_lease):
     try:
         with useSSEManager(sse_manager, project_id) as (_sse_manager, state):
             sse_message_handler = SSEMessageHandler(project_id, _sse_manager)
-            result = audio_service.process_separation(project_id, filename, modules_to_run, sse_message_handler)
+            result = audio_service.process_separation(
+                project_id, filename, modules_to_run, sse_message_handler, requested_by="separate_more"
+            )
             return jsonify(result), 200
+    except SilentVocalTrack as exc:
+        return jsonify(error=str(exc), project_id=project_id, unavailable=True), 422
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

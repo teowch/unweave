@@ -1,57 +1,55 @@
-import { useState } from 'react'
-import { runModules } from '../services/api'
+import { useEffect, useRef, useState } from 'react'
 
-// The request belongs to the song, so closing Parts does not stop progress
-// updates or discard newly separated files.
-export function useAdditionalSeparation({ track, status, onProjectRefresh, checkProcessing, dismissCompleted }) {
+// One queue owns every request, even when the user leaves the mixer.
+export function useAdditionalSeparation({ track, queue, onProjectRefresh }) {
   const [page, setPage] = useState(null)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
   const [added, setAdded] = useState([])
+  const { status, items, latest, running } = queue
+  const seen = useRef(latest?.jobId)
   const active = status && !status.isFinished
-  const running = active && status.projectId === track.id
-  const busy = pending || running
-  const progress = running ? status.overallProgress : null
-  const blocked = active && !running
-  const badge = busy ? (progress === null ? '…' : progress + '%') : added.length ? 'New' : error ? '!' : ''
+  const current = active && status.projectId === track.id ? status : null
+  const pending = items.find((item) => item.projectId === track.id)
+  const waiting = pending?.state === 'waiting'
+  const starting = running?.projectId === track.id
+  const busy = !!current || waiting || starting
+  const willQueue = active || items.some((item) => item.state === 'waiting')
+  const progress = current?.overallProgress ?? null
+  const error = pending?.error
+  const failed = useRef(null)
+  useEffect(() => {
+    if (!error || failed.current === pending) return
+    failed.current = pending
+    // A later pass can fail after earlier parts were already saved.
+    onProjectRefresh()
+  }, [error, pending, onProjectRefresh])
+  let actionLabel = track.original && track.available_modules.length ? 'Separate more' : null
+  if (waiting) actionLabel = 'Separation queued'
+  else if (busy) actionLabel = progress === null ? 'Separating…' : 'Separating · ' + progress + '%'
+  else if (error) actionLabel = 'Retry separation'
 
-  async function start(modules) {
-    if (!modules.length || busy || blocked) return
-    setPending(true)
-    setError('')
+  useEffect(() => {
+    if (!latest || latest.jobId === seen.current) return
+    seen.current = latest.jobId
+    if (latest.projectId !== track.id || !latest.additional) return
+    onProjectRefresh().then((updated) => {
+      if (!updated) return
+      setAdded(updated.stems.filter((id) => !track.stems.includes(id)))
+      setPage((current) => current && 'mix')
+    })
+  }, [latest, onProjectRefresh, track])
+
+  function start(modules) {
+    if (!modules.length || busy) return
+    if (pending) queue.change(pending.id, null)
     setAdded([])
-    let timer
-    try {
-      // As with a queued import, acknowledge the previous result before
-      // starting a new job. A completed job still holds the backend slot.
-      if (status?.isFinished && !(await dismissCompleted())) {
-        setError('Could not clear the previous result. Try again.')
-        return
-      }
-      // The POST resolves on completion. Subscribe to the same active job
-      // as Songs once the server has admitted the request.
-      timer = setTimeout(() => checkProcessing(), 500)
-      await runModules(track.id, modules)
-      const updated = await onProjectRefresh()
-      if (updated) {
-        setAdded(updated.stems.filter((id) => !track.stems.includes(id)))
-        setPage((current) => current && 'mix')
-      }
-    } catch (err) {
-      setError(err.response?.status === 409
-        ? 'Another separation is running. Try again when it finishes.'
-        : 'Could not separate these parts. Check the original recording and try again.')
-    } finally {
-      clearTimeout(timer)
-      await checkProcessing()
-      setPending(false)
-    }
+    queue.enqueue({ projectId: track.id, name: track.name, original: track.original, modules })
   }
 
   function close() {
     setPage(null)
     setAdded([])
-    if (!pending) setError('')
   }
-  return { page, setPage, close, badge, busy, blocked, progress, error, added, start }
+
+  return { page, setPage, close, actionLabel, busy, waiting, willQueue, progress, error, added, start,
+    current, modules: starting ? running.modules : pending?.modules }
 }

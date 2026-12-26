@@ -21,7 +21,7 @@ def admission_context(tmp_path, monkeypatch):
     database = Database(str(library))
     projects = ProjectService(str(library), project_repository=ProjectRepository(database),
                               processing_job_repository=ProcessingJobRepository(database))
-    service = Mock()
+    service = Mock(model_download=None)
     service.process_separation.side_effect = lambda project_id, *args, **kwargs: {"id": project_id}
 
     def process_url(project_id, *args):
@@ -91,6 +91,19 @@ def test_same_second_uploads_have_distinct_folders(admission_context, monkeypatc
     assert first.status_code == second.status_code == 200
     assert first.get_json()["id"] != second.get_json()["id"]
     assert len({folder.name for folder in library.iterdir() if folder.is_dir()} - existing) == 2
+
+
+def test_model_download_is_only_shown_for_the_running_job(admission_context, monkeypatch):
+    app, projects, service, _ = admission_context
+    snapshot = {"job": {"id": "current", "state": "running", "project_id": "example"}}
+    monkeypatch.setattr(projects, "get_active_processing_job_snapshot", lambda: snapshot)
+    client = app.test_client()
+    service.model_download = {"job_id": "current", "filename": "weights.th", "progress": 25}
+    assert client.get("/api/active").get_json()["active_job"]["model_download"] == service.model_download
+    snapshot["job"]["state"] = "completed"
+    assert "model_download" not in client.get("/api/active").get_json()["active_job"]
+    snapshot["job"].update(id="next", state="running")
+    assert "model_download" not in client.get("/api/active").get_json()["active_job"]
 
 
 def test_cancel_is_limited_to_an_active_fresh_import(admission_context, monkeypatch):

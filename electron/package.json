@@ -36,6 +36,7 @@
                 "filter": [
                     "api.py",
                     "engine.py",
+                    "remove_profile.py",
                     "engine-win32-x64.json",
                     "model-lock.json",
                     "models.json",
@@ -126,6 +127,7 @@
             ]
         },
         "nsis": {
+            "include": "uninstall.nsh",
             "oneClick": true,
             "perMachine": false,
             "artifactName": "Unweave-${version}-windows-${arch}.${ext}"

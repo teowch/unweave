@@ -4,6 +4,7 @@
     "concurrently": "^9.2.1"
   },
   "scripts": {
+    "dev": "node scripts/dev.cjs",
     "test:e2e": "playwright test",
     "test:e2e:recovery": "playwright test url-recovery.spec.cjs",
     "test:e2e:smoke": "playwright test desktop.spec.cjs",

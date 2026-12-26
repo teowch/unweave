@@ -11,6 +11,13 @@ function sourceName(file) {
   return file
 }
 
+export function versionInfo({ id, source }, isNew = false) {
+  const recommended = id.startsWith('base_vocal')
+  const name = recommended ? 'Vocals and instrumental' : source
+  const badge = [recommended && 'Recommended', isNew && 'New'].filter(Boolean).join(' · ')
+  return { name, badge, label: badge ? name + ' · ' + badge : name }
+}
+
 export function groupParts(stems, active = []) {
   const groups = new Map()
   for (const id of sortStems(stems)) {
@@ -28,6 +35,19 @@ export function groupParts(stems, active = []) {
       }))
     }
     return [{ label, type, versions }]
+  })
+}
+
+// Both the mixer shortcuts and the stem manager should restore the last
+// source the listener used, even when another version is recommended.
+export function mixParts(stems, ids, lastSources = {}) {
+  return groupParts(stems, ids).map((group) => {
+    const { label, versions } = group
+    const active = versions.find(({ id }) => ids.includes(id))
+    const preferred = versions.find(({ id }) => id === lastSources[label])
+      || versions.find(({ id }) => id.startsWith('base_vocal'))
+      || versions[0]
+    return { ...group, active, preferred }
   })
 }
 

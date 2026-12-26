@@ -218,12 +218,22 @@
 .studio .mixhead, .studio .part {display:grid;align-items:center;grid-template-columns:var(--name) calc(2 * var(--key) + 4px) var(--vol) var(--pan) minmax(0,1fr);column-gap:var(--gap)}
 .studio .mixhead {min-height:42px;color:var(--sub);font-size:12px;font-weight:500}
 .studio .mixhead h3 {font-size:13px;color:var(--ink);font-weight:620}
-.studio .ruler {display:flex;justify-content:space-between;align-items:center;min-width:0;font-size:11px;font-variant-numeric:tabular-nums}
+.studio .ruler {display:flex;justify-content:space-between;align-items:center;min-width:0;font-size:11px;font-variant-numeric:tabular-nums;container-type:inline-size}
 .studio .ruler, .studio .ticks {position:relative}
 .studio .ruler span:not(:first-child):not(:last-child), .studio .ticks span:not(:first-child):not(:last-of-type) {position:absolute;left:var(--point);transform:translateX(-50%)}
 .studio .ruler span:nth-child(2) {--point:25%}
 .studio .ruler span:nth-child(3) {--point:50%}
 .studio .ruler span:nth-child(4) {--point:75%}
+@container (max-width:200px) {
+  .studio .ruler span:nth-child(even):not(:last-child) {display:none}
+}
+@container (max-width:105px) {
+  .studio .ruler span:not(:first-child,:last-child) {display:none}
+}
+@container (max-width:66px) {
+  .studio .ruler span:first-child {display:none}
+  .studio .ruler span:last-child {margin-inline-start:auto}
+}
 .studio .part {border-top:1px solid var(--line);min-height:var(--strip)}
 .studio .pname {gap:11px;font-size:14px;font-weight:560;letter-spacing:-.1px}
 .studio .glyph {color:var(--tone);display:grid;place-items:center;width:26px;height:26px}
@@ -269,9 +279,10 @@
 .studio.slider-pan .wheel .gain::-webkit-slider-runnable-track {background:linear-gradient(to right,var(--rail) 48%,var(--sub) 48% 52%,var(--rail) 52%);height:4px}
 .studio .track {height:calc(var(--strip) - 1px);padding:7px 0;min-width:0}
 .studio .track .cursor {top:0;bottom:-1px;width:1.5px}
+/* The playhead bridges the 1px borders between tracks. Leave room at the end. */
+.studio.workspace .parts {padding-bottom:1px}
 .studio .track .cursor:before {display:none}
 .studio .track .window {border-block:0;border-inline-width:1px}
-.studio .mixer:has(.part:hover) .part:hover {background:color-mix(in srgb,var(--weak) 40%,transparent)}
 .studio .mix-state {gap:6px}
 .studio .mix-state button {padding:0 8px;color:var(--ac);background:var(--tint);min-height:28px;font-size:12px}
 .studio .mix-state #uw-status {position:absolute;clip-path:inset(100%);height:1px;width:1px;overflow:hidden}
@@ -301,7 +312,7 @@
 .studio .library .last-opened h3 {margin:0 0 10px}
 .studio .library .resume {width:100%;display:grid;grid-template-columns:108px minmax(0,1fr);
   background:var(--stage);border:1px solid var(--line);border-radius:12px;gap:20px;padding:18px;text-align:left;white-space:normal}
-.studio .library .resume:hover {background:color-mix(in srgb,var(--ac) 6%,var(--stage))}
+.studio .library .resume:hover, .studio .library .job.finished:hover {background:color-mix(in srgb,var(--ac) 6%,var(--stage))}
 .studio .resume .art {height:108px;width:108px;border-radius:9px}
 .studio .resume .resume-title {font-size:18px;letter-spacing:-.4px;font-weight:630;margin-bottom:3px;display:block}
 .studio .resume .small {font-weight:400;display:block}
@@ -353,7 +364,6 @@
   .studio .transport {gap:9px}
   .studio .mixer {--gap:9px;--key:35px;--name:90px;--pan:112px}
   .studio .pname {gap:7px;font-size:13px}
-  .studio .ruler span:nth-child(even) {display:none}
   .studio .transport .counter {gap:4px}
 }
 @container (max-width:700px) {
@@ -550,20 +560,12 @@
 .studio .job-meter progress::-webkit-progress-bar {background:var(--rail);border-radius:6px}
 .studio .job-meter progress::-webkit-progress-value {background:var(--ac);border-radius:6px}
 .studio .job-meter progress::-moz-progress-bar {background:var(--ac);border-radius:6px}
-.studio .job-meter .tabular {width:36px;text-align:right;font-weight:600;font-size:13px}
-.studio .job-steps {display:flex;align-items:center;list-style:none;gap:clamp(16px,3cqw,32px);padding:0;margin:0}
-.studio .job-steps li {display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sub)}
-.studio .job-steps i {display:grid;place-items:center;width:18px;height:18px;flex:none;border-radius:50%;
-  border:1px solid color-mix(in srgb,var(--sub) 48%,transparent);font-style:normal;font-size:11px;font-weight:550}
-.studio .job-steps li[aria-current=step] {color:var(--ac);font-weight:600}
-.studio .job-steps li[aria-current=step] i {background:var(--ac);color:var(--on);border-color:transparent}
-.studio .job-steps li.past i {color:var(--ac);background:var(--tint);border-color:transparent}
+.studio .job-meter .tabular {min-width:36px;white-space:nowrap;text-align:right;font-weight:600;font-size:13px}
 .studio .job-result {font-size:13px;margin-top:5px;gap:5px}
 .studio .job .part-list {margin-top:13px;gap:9px 16px}
 .studio .part-list {display:flex;align-items:center;flex-wrap:wrap;gap:10px 15px}
 .studio .part-list span {display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--sub)}
 .studio .part-list svg {color:var(--tone);stroke-width:2}
-.studio .job .solid {padding-inline:14px;min-height:38px}
 .studio .library:has(.job.finished:not([hidden])) .page-title .solid {background:var(--top);color:var(--ink);border-color:var(--line)}
 .studio .queue-entry {display:flex;align-items:center;gap:12px;padding:11px 4px;min-height:66px;border-bottom:1px solid var(--line)}
 .studio .queue-entry strong {font-size:14px;display:block;font-weight:600}
@@ -573,10 +575,6 @@
 .studio .queue-entry .quiet-action {color:var(--sub);font-weight:480}
 .studio .queue-entry .queue-actions {display:flex;gap:4px;margin-left:auto}
 .studio .queue-entry .queue-actions button.icon {padding:0;min-width:32px}
-.studio .back-link .status-dot {width:9px;height:9px;position:absolute;right:1px;top:2px;
-  border-radius:50%;background:var(--ac);box-shadow:0 0 0 2px var(--top)}
-.studio .back-link .status-dot.working {background:conic-gradient(var(--ac) var(--pct),var(--rail) 0);width:12px;height:12px;
-  mask:radial-gradient(transparent 33%,black 41%);right:-2px;top:0}
 .studio .importer {padding:0 var(--edge) 18px;max-width:744px;margin-inline:auto}
 .studio .importer .switch button {gap:6px;min-height:30px;font-size:13px}
 .studio .dropzone, .studio .linkbox {padding:28px 16px;display:flex;flex-direction:column;align-items:center;
@@ -617,7 +615,6 @@
 @container (max-width:760px) {
   .studio .job {padding:14px;gap:14px;grid-template-columns:84px minmax(0,1fr) auto}
   .studio .job .art {width:84px;height:84px}
-  .studio .job-steps {gap:15px}
   .studio .job.finished .part-list {display:grid;grid-template-columns:repeat(3,max-content)}
   .studio .importer {--edge:16px}
 }
@@ -630,10 +627,8 @@
   .studio .job .art {grid-row:1/3;grid-column:1}
   .studio .job .job-title {grid-column:2;grid-row:1;align-self:end}
   .studio .job .job-estimate,.studio .job .job-result {grid-column:2;grid-row:2;margin-top:-9px;align-self:start;font-size:12px}
-  .studio .job .job-meter, .studio .job .job-steps, .studio .job .part-list, .studio .job .solid {grid-column:1/-1;margin:0}
+  .studio .job .job-meter, .studio .job .part-list {grid-column:1/-1;margin:0}
   .studio .job h3 {font-size:16px}
-  .studio .job .job-steps {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-  .studio .job-steps li {font-size:11.5px}
   .studio .job.finished .part-list {justify-content:space-between;gap:9px}
   .studio .importer .switch button {padding-inline:9px}
   .studio .song-review .part-list {grid-template-columns:repeat(3,1fr)}
@@ -647,9 +642,7 @@
 }
 @container (max-width:410px) {
   .studio .job {padding:12px;gap:9px}
-  .studio .job-steps li {flex-direction:column;text-align:center;gap:4px;font-size:11px}
   .studio .job .job-estimate {font-size:11.5px}
-  .studio .job .job-steps {margin-inline:-6px;gap:0}
   .studio .chosen-song {padding:12px;gap:12px}
   .studio .chosen-song .art {height:58px;width:58px}
   .studio .chosen-song .file-id strong {font-size:16px}
@@ -667,16 +660,11 @@
   .studio .importer .page-title .switch button {flex:1}
 }
 @media(pointer:coarse) {
-  .studio .job .cancel-job,.studio .job .solid,.studio .page-title .solid,.studio .review-footer button,
+  .studio .job .cancel-job,.studio .page-title .solid,.studio .review-footer button,
   .studio .importer .switch button,.studio .link-entry button {min-height:44px}
   .studio .queue-entry .queue-actions button.icon {min-width:44px}
 }
-.studio .job.finished {position:relative}
-.studio .library :is([data-do=open],[data-do=openReady]) {-webkit-touch-callout:none}
 .studio .library .songline[data-context] {background:var(--weak)}
-.studio .job.finished [data-do=openReady] {position:static;filter:none}
-.studio .job.finished [data-do=openReady]::after {content:"";position:absolute;inset:0;z-index:1;border-radius:12px}
-.studio .job.finished:has([data-do=openReady]:hover) {background:color-mix(in srgb,var(--ac) 6%,var(--stage))}
 .studio .edit-panel {background:var(--top);color:var(--ink);border:1px solid var(--line);
   box-shadow:0 4px 18px light-dark(#1c203315,#0005),0 1px 4px light-dark(#1c20330a,#0003)}
 
@@ -695,7 +683,6 @@
 .studio .empty-library h3 {font-size:16px;margin:0 0 5px}
 @container (max-width:650px) {
   .studio .library .resume-wrap .resume, .studio .library .job.finished {grid-template-columns:60px minmax(0,1fr);gap:12px;padding:14px}
-  .studio .library .job.finished .solid {grid-column:1/-1;justify-content:center}
   .studio .resume-wrap .art, .studio .job.finished .art {width:60px;height:60px;align-self:start}
   .studio .edit-panel {padding:18px}
   .studio .edit-panel input {font-size:16px}
@@ -739,13 +726,13 @@
   .studio.workspace .console .ticks {padding-top:6px}
   .studio.workspace .console .transport {margin-top:4px}
   .studio.workspace .mixer-bar {min-height:44px;padding-block:5px}
-  .studio.workspace .mixer {--strip:calc(var(--row) - 12px);padding-bottom:4px}
+  .studio.workspace .mixer {--strip:calc(var(--row) - 12px);padding-bottom:0}
   .studio.workspace .mixhead {min-height:36px}
 }
 @media (min-height:820px) and (min-width:1000px) {
   .studio.workspace .console {padding-block:19px 20px}
   .studio.workspace .console .overview {height:104px}
-  .studio.workspace .mixer {--strip:calc(var(--row) + clamp(0px, (100dvh - 820px) / 6, 10px))}
+  .studio.workspace .mixer {--strip:calc(var(--row) + clamp(0px, (100dvh - 850px) / 6, 10px))}
   .studio .page-title {padding-block:26px}
 }
 @media (max-height:720px) {

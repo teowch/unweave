@@ -145,7 +145,7 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
     await row.click({ button: 'right' });
     await expect(page.getByRole('button', { name: 'Remove from mix', exact: true })).toBeDisabled();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Parts', exact: true }).click();
+    await page.getByRole('button', { name: /^Manage stems/ }).click();
     await expect(page.getByRole('checkbox', { name: 'Bass in mix' })).toBeDisabled();
     await page.keyboard.press('Escape');
     await row.click({ button: 'right' });
@@ -153,14 +153,14 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
     await row.click({ button: 'right' });
     await page.getByRole('button', { name: 'Remove from mix', exact: true }).click();
     await expect(page.locator('.stem-row:visible')).toHaveCount(5);
-    await page.getByRole('button', { name: 'Parts', exact: true }).click();
+    await page.getByRole('button', { name: /^Manage stems/ }).click();
     const bass = page.getByRole('checkbox', { name: 'Bass in mix' });
     await expect(bass).not.toBeChecked();
     await bass.check();
     await expect(page.locator('.stem-row:visible')).toHaveCount(6);
     await expect(page.getByRole('combobox', { name: 'Output set' })).toHaveCount(0);
     await expect(page.locator('#results-drawer')).toBeVisible();
-    await page.getByRole('button', { name: 'Close parts' }).click();
+    await page.getByRole('button', { name: 'Close stem manager' }).click();
     await expect(row.getByRole('img', { name: 'Bass instrument' })).toBeVisible();
     await row.click({ button: 'right' });
     await expect(page.getByRole('button', { name: 'Download stem' })).toBeVisible();
@@ -203,9 +203,9 @@ test('upload, separate, play a stem, and reopen the persisted project', async ({
     await wave.click({ position: { x: waveBox.width / 2, y: waveBox.height / 2 } });
     await expect.poll(async () => Number(await position.inputValue())).toBeCloseTo(2, 1);
     await assertAligned();
-    await page.getByRole('button', { name: 'Parts', exact: true }).click();
+    await page.getByRole('button', { name: /^Manage stems/ }).click();
     await assertAligned();
-    await page.getByRole('button', { name: 'Close parts' }).click();
+    await page.getByRole('button', { name: 'Close stem manager' }).click();
     await expect(page.locator('.wave-shape:visible')).toHaveCount(7);
     await expect.poll(() => page.locator('.wave-shape:visible').evaluateAll(elements => elements.every(element => {
       const wave = element.querySelector('path');

@@ -9,7 +9,7 @@ from typing import List, Dict, Optional, Any
 
 from persistence.project_catalog import build_history_entry, build_project_snapshot
 from persistence.import_legacy import collect_project_file_rows
-from persistence.module_state import is_audio_file
+from persistence.module_state import MODULE_OUTPUT_NAMES, is_audio_file
 
 
 class ProjectService:
@@ -338,6 +338,34 @@ class ProjectService:
 
         return removed_any
 
+    def clean_unfinished_additions(self, snapshot):
+        """Leave the original, registered files and completed passes intact."""
+        job = snapshot["job"]
+        if job.get("requested_by") != "separate_more":
+            raise ValueError("Expected an additional separation")
+        project = self.get_sqlite_project_snapshot(job["project_id"])
+        folder = self.get_project_path(job["project_id"])
+        if not project or not folder:
+            return
+        root = Path(folder).resolve()
+        saved = {Path(row["relative_path"]) for row in project["files"]}
+        for batch in snapshot["batches"]:
+            if batch["state"] == "completed" or not batch.get("cleanup_required"):
+                continue
+            for relative in batch.get("output_paths", []):
+                path = Path(relative)
+                if (path.parent != Path(".") or MODULE_OUTPUT_NAMES.get(path.stem) != batch["module_id"]
+                        or path in saved
+                        or path.name == job["source_name"] or not is_audio_file(path)):
+                    continue
+                target = root / path
+                if target.resolve().parent == root and target.is_file():
+                    target.unlink()
+                wave = self._waveform_path_for_relative(str(root), relative)
+                if (wave and wave.resolve().is_relative_to(root)
+                        and wave.relative_to(root) not in saved and wave.is_file()):
+                    wave.unlink()
+
     def discard_recoverable_job(self, job_id: str) -> bool:
         with self._active_jobs_lock:
             snapshot = self.get_processing_job_snapshot(job_id)
@@ -346,6 +374,12 @@ class ProjectService:
             if self.is_processing_job_active(job_id):
                 raise ValueError("This job is already running and cannot be discarded")
 
+            if snapshot["job"].get("requested_by") == "separate_more":
+                if snapshot["job"]["state"] not in {"interrupted", "awaiting_recovery", "recovering"}:
+                    raise ValueError("This separation is not awaiting recovery")
+                self.clean_unfinished_additions(snapshot)
+                self.processing_job_repository.mark_job_discarded(job_id)
+                return True
             return self.discard_project(snapshot["job"]["project_id"])
 
     def discard_project(self, project_id: str) -> bool:

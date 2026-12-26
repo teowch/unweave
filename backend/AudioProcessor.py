@@ -86,6 +86,10 @@ class StudioSeparator(Separator):
         instance.write_audio = write_track
 
 
+class SilentVocalTrack(ValueError):
+    """The prerequisite vocal pass finished but produced digital silence."""
+
+
 class AudioProcessor:
     """
     Stateless executor for audio separation modules.
@@ -134,6 +138,13 @@ class AudioProcessor:
         if not config:
             raise ValueError(f"Unknown module: {module_name}")
         
+        # A vocal-only pass cannot produce usable tracks from digital silence.
+        # Check the dependent stem before fetching another large model.
+        if config.get("depends_on") == "vocal_instrumental":
+            with sf.SoundFile(input_path) as vocals:
+                if not any(np.any(block) for block in vocals.blocks(blocksize=65536, dtype="float32")):
+                    raise SilentVocalTrack("The vocal track is silent. Completed parts are available in Songs.")
+
         # Set output directory
         self.separator.output_dir = output_dir
         
@@ -163,4 +174,3 @@ class AudioProcessor:
         
         logger.info(f"Module '{module_name}' completed. Outputs: {list(outputs.keys())}")
         return outputs
-

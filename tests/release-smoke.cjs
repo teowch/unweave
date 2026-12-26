@@ -28,7 +28,7 @@ if (!existing && process.env.UNWEAVE_TEST_CACHE) {
     }
 }
 
-async function launch(first) {
+async function launch(first, interrupt = false) {
     const app = await electron.launch({
         executablePath: path.resolve(binary),
         args: ['--user-data-dir=' + profile],
@@ -41,18 +41,29 @@ async function launch(first) {
         page.setDefaultTimeout(45000);
         await page.waitForLoadState();
         assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
+        assert.equal(await app.evaluate(({ app }) => app.getName()), require('../electron/package.json').name);
         assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile);
         const button = name => page.getByRole('button', { name, exact: true });
         const choose = page.locator('label:has-text("' +
             (device === 'cuda' ? 'CUDA acceleration' : 'Slower processing') + '") input');
         if (first) {
             await choose.check();
+            const gpu = page.locator('input[value="cuda"]');
+            await expect(page.locator('.recommended')).toHaveCount(await gpu.count());
+            if (await gpu.count()) await expect(page.locator('label:has(input[value="cuda"])')).toContainText('Recommended');
             await page.screenshot({ path: path.join(profile, 'setup.png') });
             const download = page.getByRole('button', { name: /^Download / });
             console.log('Setup', await download.innerText());
             await download.click();
             await expect(page.getByRole('progressbar')).toBeVisible();
-            await delay(1500);
+            await page.locator('.setup-details summary').click();
+            await expect(page.locator('.setup-details')).toContainText('Verified packages', { timeout: 90000 });
+            if (interrupt) {
+                await page.screenshot({ path: path.join(profile, 'installing.png') });
+                console.log('Closing window during setup');
+                return;
+            }
+            await delay(300);
             await button('Cancel').click();
             await expect(page.getByRole('alert')).toBeVisible();
             assert(!fs.existsSync(path.join(profile, 'Library')), 'Backend started before setup completed');
@@ -69,6 +80,14 @@ async function launch(first) {
             await delay(2000);
         }
         await expect(button('Add song')).toBeVisible();
+        if (first) {
+            await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });
+            await button('Settings').click();
+            await button('Light').click();
+            await expect(page.locator('#window-titlebar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+            await button('Done').click();
+        }
+        if (!existing) await expect(page.locator('.songs-page')).toHaveCSS('background-color', 'rgb(252, 252, 254)');
         const url = await page.evaluate(() => window.electronAPI.backendUrl);
         assert.equal((await fetch(new URL('/api/health', url))).status, 404);
         const call = async route => {
@@ -108,11 +127,18 @@ async function launch(first) {
         assert.equal(exported.status, 200);
         assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 4).toString(), 'RIFF');
         if (first) {
-            await button('Open mix').click();
+            await button('Open mix for ' + song.name).click();
         } else {
-            await page.evaluate(id => { location.hash = '/library/' + id; }, song.id);
+            await page.getByRole('link', { name: 'Mixer' }).click();
         }
         await expect(button('Play')).toBeEnabled({ timeout: 30000 });
+        if (first) {
+            await page.getByLabel('Drums volume').fill('0.64');
+            await page.getByRole('link', { name: 'Songs' }).click();
+        } else if (!existing) {
+            await expect(page.getByLabel('Drums volume')).toHaveValue('0.64');
+            console.log('PASS saved mixer session and light mode in the packaged app');
+        }
         console.log('PASS WAV export and six loaded audio tracks');
         console.log('PASS', first ? 'first separation' : 'relaunch', history[0].stems.length);
     } catch (error) {
@@ -127,7 +153,15 @@ async function launch(first) {
 }
 
 async function run() {
-    if (!existing) await launch(true);
+    if (!existing) {
+        await launch(true, true);
+        const engine = path.join(profile, 'engines');
+        for (const version of fs.readdirSync(engine)) {
+            assert(!fs.existsSync(path.join(engine, version, 'active.json')), 'Interrupted engine became active');
+        }
+        assert(!fs.existsSync(path.join(profile, 'Library')));
+        await launch(true);
+    }
     await launch(false);
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

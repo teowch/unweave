@@ -9,6 +9,7 @@ test('Windows title bar keeps navigation clear of the window controls', async ({
     const { app, page } = desktop;
     const win = await app.browserWindow(page);
     const bar = page.locator('#window-titlebar');
+    const tabs = page.getByRole('navigation', { name: 'Main' });
     const settings = bar.getByRole('button', { name: 'Settings', exact: true });
     const header = page.locator('.page-header:visible');
     const done = header.getByRole('button', { name: 'Done', exact: true });
@@ -19,6 +20,15 @@ test('Windows title bar keeps navigation clear of the window controls', async ({
       await expect(settings).toHaveText('');
       await expect(bar).not.toContainText('Settings');
       await expect(bar.getByRole('heading')).toHaveCount(0);
+      await expect(bar.getByRole('link')).toHaveCount(0);
+      await expect(tabs.getByRole('link')).toHaveText(['Songs', 'Mixer', 'Processes']);
+      await expect.poll(() => tabs.evaluate(nav => {
+        const caption = document.querySelector('#window-titlebar').getBoundingClientRect();
+        const row = nav.getBoundingClientRect();
+        const content = document.querySelector('.main-content').getBoundingClientRect();
+        return row.top >= caption.bottom && row.bottom <= content.top &&
+          [...nav.children].every(link => link.getBoundingClientRect().top === row.top);
+      })).toBe(true);
       await expect(bar.getByRole('button', { name: 'Done' })).toHaveCount(0);
       await expect(header).toHaveCount(1);
       await expect.poll(() => bar.evaluate(element => {
@@ -91,7 +101,7 @@ test('Windows title bar keeps navigation clear of the window controls', async ({
           overlay: window.lastOverlay,
         }))).toEqual({
           frame: dark ? '#15161b' : '#fcfcfe',
-          overlay: { color: dark ? '#1b1c23' : '#ffffff', symbolColor: dark ? '#cfcedc' : '#605f72', height: 54 },
+          overlay: { color: dark ? '#1b1c23' : '#ffffff', symbolColor: dark ? '#cfcedc' : '#605f72', height: 42 },
         });
       };
       const brand = bar.getByRole('img', { name: 'Unweave' });

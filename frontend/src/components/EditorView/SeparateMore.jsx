@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import SeparationDetails from '../CurrentProcessing/SeparationDetails'
 import { getModules } from '../../services/api'
 import { resolveModules } from '../../services/moduleSelection'
 import SeparationChoices from '../common/SeparationChoices'
 import CompareSeparations from '../common/CompareSeparations'
 import Icon from '../common/Icon'
 
-export default function SeparateMore({ track, job, back, close }) {
+export default function SeparateMore({ track, job, close }) {
+  const navigate = useNavigate()
   const [catalog, setCatalog] = useState(null)
   const [retry, setRetry] = useState(0)
   const [choices, setChoices] = useState([])
@@ -28,29 +31,31 @@ export default function SeparateMore({ track, job, back, close }) {
   const completed = track.executed_modules
   const requested = choices.filter((id) => track.available_modules.includes(id))
   const plan = resolveModules(requested, modules, completed) || []
-  const ready = track.original && !job.blocked && plan.length > 0
+  const ready = track.original && plan.length > 0
   return (
     <>
       <header className="parts-heading">
-        <button className="icon" onClick={back} aria-label="Back to parts">
-          <Icon name="back" size={19} />
-        </button>
         <h2 id="parts-title" tabIndex={-1} autoFocus>Separate more</h2>
         {!job.busy && track.original && modules.length > 0 && (
           <CompareSeparations selected={requested} completed={completed} />
         )}
-        <button className="icon" aria-label="Close parts" onClick={close}>
+        <button className="icon" aria-label="Close separation" onClick={close}>
           <Icon name="close" size={20} />
         </button>
       </header>
       {job.busy ? (
         <>
           <section className="parts-body separation-progress" role="status">
-            <div>Separating parts<span>{job.progress === null ? 'Preparing…' : job.progress + '%'}</span></div>
-            <progress aria-label="Separation progress" max="100" value={job.progress ?? undefined} />
-            <p>You can keep mixing while this runs.</p>
+            {job.waiting ? <div>Waiting in queue</div> : (
+              <>
+                <div>Separating parts<span>{job.progress === null ? 'Preparing…' : job.progress + '%'}</span></div>
+                <progress aria-label="Separation progress" max="100" value={job.progress ?? undefined} />
+              </>
+            )}
+            <SeparationDetails job={job.current} modules={job.modules} />
           </section>
           <footer className="parts-footer">
+            <button className="soft" onClick={() => navigate('/processes')}>View processes</button>
             <button className="solid push" onClick={close}>Back to mixer</button>
           </footer>
         </>
@@ -84,11 +89,10 @@ export default function SeparateMore({ track, job, back, close }) {
             )}
           </section>
           {job.error && <p className="parts-notice" role="alert">{job.error}</p>}
-          {job.blocked && <p className="parts-notice" role="status">Another song is separating. Wait for it to finish.</p>}
           <footer className="parts-footer">
             <span aria-live="polite">{plan.length > 0 && (plan.length === 1 ? '1 separation' : plan.length + ' separations')}</span>
             <button className="solid push" disabled={!ready} onClick={() => job.start(plan)}>
-              <Icon name="separate" /> Separate
+              <Icon name="separate" /> {job.willQueue ? 'Add to queue' : 'Separate'}
             </button>
           </footer>
         </>

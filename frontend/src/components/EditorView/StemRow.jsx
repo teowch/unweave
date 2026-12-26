@@ -1,9 +1,10 @@
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import { useContextMenu } from '../ContextMenu/useContextMenu'
-import { LockIcon } from '../common/Icons'
+import { LockIcon, MoreHorizontalIcon, UnlockIcon } from '../common/Icons'
 import Icon from '../common/Icon'
 import { Wave } from '../common/Wave'
 import { Seek } from './TransportBar'
+import SourcePicker from './SourcePicker'
 import { stemInfo } from '../../services/listening'
 import { clamp, tone } from '../../services/studio'
 
@@ -86,46 +87,93 @@ export default function StemRow({
   loop,
   prefs,
   quiet,
-  remove,
+  versions,
+  changePart,
   download,
 }) {
-  const { openMenu } = useContextMenu()
+  const { openMenu, closeMenu, triggerId } = useContextMenu()
+  const optionsId = useId()
+  const optionsButton = useRef(null)
+  const expanded = triggerId === optionsId
   const { label, type } = stemInfo(stem)
-  const menu = (x, y) =>
+  const trackColor = tone(type)
+  const lockLabel = state.locked ? 'Unlock' : 'Lock'
+  const LockAction = state.locked ? UnlockIcon : LockIcon
+  const toggleLock = () => update('locked', !state.locked)
+  const downloadStem = () => download(stem)
+  const remove = () => changePart(stem, null)
+  function showOptions(event) {
+    event.preventDefault()
+    const trigger = optionsButton.current
+    const box = trigger.getBoundingClientRect()
+    const atPointer = event.type === 'contextmenu' && !trigger.contains(event.target)
+    const x = atPointer ? event.clientX : box.right + 6
+    const y = atPointer ? event.clientY : box.top - 6
     openMenu(x, y, [
-      { label: state.locked ? 'Unlock' : 'Lock', onClick: () => update('locked', !state.locked) },
-      { label: 'Download stem', onClick: () => download(stem) },
-      { label: 'Remove from mix', disabled: state.locked, onClick: () => remove(stem) },
-    ])
+      { label: lockLabel, icon: <LockAction size={16} aria-hidden="true" />, onClick: toggleLock },
+      { label: 'Download stem', icon: <Icon name="download" size={16} />, onClick: downloadStem },
+      { separator: true },
+      { label: 'Remove from mix', icon: <Icon name="close" size={16} />, disabled: state.locked, onClick: remove },
+    ], { trigger, tone: trackColor })
+  }
   const mute = state.muted ? 'Unmute' : 'Mute'
   return (
     <div
+      role="group"
+      aria-label={label}
       className={'part stem-row' + (quiet ? ' quiet' : '') + (state.solo ? ' soloed' : '')}
       data-stem={stem}
-      style={{ '--tone': tone(type) }}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        menu(e.clientX, e.clientY)
-      }}
+      data-menu-open={expanded || undefined}
+      style={{ '--tone': trackColor }}
+      onContextMenu={showOptions}
     >
-      <button
-        className="pname flex"
-        title={stem}
-        aria-label={label + ' options'}
-        aria-haspopup="menu"
-        onClick={(e) => {
-          const box = e.currentTarget.getBoundingClientRect()
-          menu(box.left, box.bottom)
-        }}
-      >
-        {prefs.icons && (
-          <span className="glyph">
-            <Icon name={type === 'vocal' ? 'Vocals' : label} size={20} label={label + ' instrument'} />
-          </span>
-        )}
-        <span>{label}</span>
-        {state.locked && <LockIcon size={13} />}
-      </button>
+      {!state.locked && (
+        <button
+          type="button"
+          className="remove-part"
+          aria-label={'Remove ' + label + ' from mix'}
+          title="Remove from mix"
+          onClick={remove}
+        >
+          <Icon name="close" size={17} />
+        </button>
+      )}
+      <div className="part-identity">
+        <div className="part-label">
+          <div className="pname flex">
+            {prefs.icons && (
+              <span className="glyph">
+                <Icon name={type === 'vocal' ? 'Vocals' : label} size={20} label={label + ' instrument'} />
+              </span>
+            )}
+            <span className="stem-name">
+              {label}
+              {state.locked && (
+                <span className="stem-lock" title="Locked" role="img" aria-label="Locked">
+                  <LockIcon size={13} aria-hidden="true" />
+                </span>
+              )}
+            </span>
+          </div>
+          {versions.length > 1 && (
+            <SourcePicker label={label + ' source'} versions={versions} value={stem}
+              locked={state.locked} onChange={(id) => changePart(stem, id)} />
+          )}
+        </div>
+        <button
+          type="button"
+          className="stem-options"
+          id={optionsId}
+          ref={optionsButton}
+          title={expanded ? undefined : label + ' options'}
+          aria-label={label + ' options'}
+          aria-expanded={expanded}
+          aria-controls={expanded ? optionsId + '-actions' : undefined}
+          onClick={expanded ? closeMenu : showOptions}
+        >
+          <MoreHorizontalIcon size={17} aria-hidden="true" />
+        </button>
+      </div>
       <div className="ms">
         <button
           className="mute"

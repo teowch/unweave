@@ -20,8 +20,8 @@ PACKAGES = json.loads(LOCK)
 VERSION = hashlib.sha256(LOCK).hexdigest()[:16]
 
 
-def notify(step, detail, progress):
-    print(json.dumps(dict(step=step, detail=detail, progress=round(progress))), flush=True)
+def notify(step, detail, progress, **info):
+    print(json.dumps(dict(step=step, detail=detail, progress=round(progress), **info)), flush=True)
 
 
 def plan(folder, device):
@@ -71,6 +71,8 @@ def install(folder, device):
     needed = max(total - cached, 0) + unpacked + 512_000_000
     if shutil.disk_usage(folder).free < needed:
         raise RuntimeError(f'Setup needs {needed / 1e9:.1f} GB of free space on the drive containing {folder}.')
+    count_files = sum(len(items) for _, items in pending)
+    index = 0
     completed = 0
     expanded = 0
     for target, entries in pending:
@@ -79,6 +81,9 @@ def install(folder, device):
         for entry in sorted(entries, key=lambda item: item['size'], reverse=True):
             name = unquote(urlsplit(entry['url']).path.split('/')[-1])
             wheel = cache / name
+            index += 1
+            label = name.split('-')[0].replace('_', ' ')
+            details = dict(package=label, index=index, count=count_files, bytesTotal=total)
             last = 0
 
             def progress(count):
@@ -87,15 +92,17 @@ def install(folder, device):
                 if now - last > 0.25 or count == entry['size']:
                     last = now
                     notify('Downloading audio engine', f'{(completed + count) / 1e6:.0f} of {total / 1e6:.0f} MB',
-                           60 * (completed + count) / total + 30 * expanded / unpacked)
+                           60 * (completed + count) / total + 30 * expanded / unpacked,
+                           **details, bytesReady=completed + count, verified=index - 1)
 
             def extracting(count):
                 nonlocal last
                 now = time.monotonic()
                 if now - last > 0.4:
                     last = now
-                    notify('Installing audio engine', f'{name.split("-")[0]} · {count / 1e6:.0f} of {entry["unpacked"] / 1e6:.0f} MB',
-                           60 * completed / total + 30 * (expanded + count) / unpacked)
+                    notify('Installing audio engine', f'Unpacking {label}',
+                           60 * completed / total + 30 * (expanded + count) / unpacked,
+                           **details, bytesReady=completed, verified=index)
 
             fetch(entry['url'], wheel, entry['size'], entry['sha256'], progress)
             completed += entry['size']

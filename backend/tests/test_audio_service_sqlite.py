@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from persistence import Database
 from persistence.processing_job_repository import ProcessingJobRepository
@@ -184,3 +185,46 @@ def test_unify_tracks_refreshes_sqlite_snapshot(library_root, tmp_path, monkeypa
     assert new_track == "base_vocals.vocal.unified.wav"
     assert new_track in snapshot["history"]["stems"]
     assert snapshot["status"]["executed_modules"] == ["vocal_instrumental"]
+
+
+def test_failed_separate_more_preserves_the_mix_and_releases_queue(library_root, tmp_path, monkeypatch):
+    monkeypatch.setattr("services.AudioService.precompute_waveforms_for_outputs", lambda outputs, output_dir: {})
+    _, projects, service = _build_services(library_root, tmp_path)
+    folder = library_root / "song"
+    folder.mkdir(parents=True, exist_ok=True)
+    original = folder / "song.wav"
+    original.write_bytes(b'original')
+    service.process_separation("song", original.name, ["htdemucs_6s"], DummySSEHandler())
+    previous = projects.get_active_processing_job_snapshot()
+    projects.acknowledge_processing_completion(previous["job"]["id"])
+    execute = service.processor.execute_module
+
+    def fail_lead_pass(**kwargs):
+        if kwargs["module_name"] == "lead_backing":
+            (folder / 'lead_vocals.vocal.flac').touch()
+            raise RuntimeError('interrupted inference')
+        return execute(**kwargs)
+
+    monkeypatch.setattr(service.processor, 'execute_module', fail_lead_pass)
+    with pytest.raises(RuntimeError, match='interrupted inference'):
+        service.process_separation("song", original.name, ["lead_backing"], DummySSEHandler(),
+                                   requested_by='separate_more')
+    assert projects.get_active_processing_job_snapshot() is None
+    assert original.read_bytes() == b'original'
+    assert not (folder / 'lead_vocals.vocal.flac').exists()
+    assert len(projects.get_sqlite_project_snapshot("song")["history"]["stems"]) == 8
+    monkeypatch.setattr(service.processor, 'execute_module', execute)
+    result = service.process_separation("song", original.name, ["lead_backing"], DummySSEHandler(),
+                                        requested_by='separate_more')
+    assert len(result["stems"]) == 10
+
+
+def test_silent_vocal_pass_stops_before_model_load(tmp_path):
+    import soundfile as sf
+    from AudioProcessor import AudioProcessor, SilentVocalTrack
+
+    silent = tmp_path / 'silent.flac'
+    sf.write(silent, np.zeros((100, 2)), 44100)
+    processor = AudioProcessor.__new__(AudioProcessor)
+    with pytest.raises(SilentVocalTrack, match="vocal track is silent"):
+        processor.execute_module('lead_backing', str(silent), str(tmp_path))

@@ -4,7 +4,6 @@ import { read } from '../../services/studio'
 import { PageHeader } from '../common/Header'
 import Icon from '../common/Icon'
 import TrackCard from './TrackCard'
-import CurrentProcessing from '../CurrentProcessing/CurrentProcessing'
 import SongDialog from '../common/SongDialog'
 import { useSongActions } from './useSongActions'
 import './LibraryView.css'
@@ -45,16 +44,16 @@ function SongHint({ input }) {
   )
 }
 
-export default function LibraryView({ items, refresh, loading, error, queue, processingError, dismiss }) {
+export default function LibraryView({ items: available, refresh, loading, error, queue, dismiss }) {
   const navigate = useNavigate()
   const [edit, setEdit] = useState(null)
   const [search, setSearch] = useState('')
   const [dragging, setDragging] = useState(false)
   const { input, setInput, handlers } = useSongActions(setEdit)
-  const current = items.find((item) => item.id === queue.status?.projectId)
-  const available = items.filter((item) => item !== current)
+  const pending = Boolean(queue.status && !queue.status.isFinished) || queue.items.length > 0
+  const busy = (id) => (queue.status?.projectId === id && !queue.status.isFinished)
+    || queue.items.some((item) => item.projectId === id && item.state === 'waiting')
   const recent =
-    !queue.status &&
     !search &&
     read('recent', [])
       .map((id) => available.find((item) => item.id === id))
@@ -97,7 +96,7 @@ export default function LibraryView({ items, refresh, loading, error, queue, pro
     >
       <section className="library" aria-label="Songs">
         <PageHeader title="Songs">
-          {items.length > 0 && <SongHint input={input} />}
+          {available.length > 0 && <SongHint input={input} />}
           <button
             className={'solid push' + (dragging ? ' over' : '')}
             data-do="add"
@@ -106,12 +105,6 @@ export default function LibraryView({ items, refresh, loading, error, queue, pro
             <Icon name="add" size={18} /> Add song
           </button>
         </PageHeader>
-        {processingError && (
-          <p className="error" role="alert">
-            {processingError}
-          </p>
-        )}
-        <CurrentProcessing queue={queue} song={current} handlers={handlers} />
         {error ? (
           <div className="empty-library" role="alert">
             <p>Could not load your songs.</p>
@@ -121,7 +114,12 @@ export default function LibraryView({ items, refresh, loading, error, queue, pro
           </div>
         ) : loading ? (
           <p role="status">Loading songs…</p>
-        ) : !items.length && !queue.status && !queue.items.length ? (
+        ) : !available.length && pending ? (
+          <div className="empty-library">
+            <h3>Your songs will appear here when ready</h3>
+            <button className="soft" onClick={() => navigate('/processes')}>View processes</button>
+          </div>
+        ) : !available.length ? (
           <div className="empty-library">
             <Icon name="music" size={28} />
             <h3>No songs yet</h3>
@@ -137,13 +135,11 @@ export default function LibraryView({ items, refresh, loading, error, queue, pro
             )}
             {(rest.length > 0 || search || available.length >= 8) && (
               <div className="list-head flex">
-                {(recent || queue.status || search) && (
+                {(recent || search) && (
                   <h3>
                     {search
                       ? 'Search results'
-                      : queue.status && !queue.status.isFinished
-                        ? 'Available to mix'
-                        : 'Other songs'}
+                      : 'Other songs'}
                   </h3>
                 )}
                 {(available.length >= 8 || search) && (
@@ -165,9 +161,15 @@ export default function LibraryView({ items, refresh, loading, error, queue, pro
         {edit && (
           <SongDialog
             {...edit}
+            processing={busy(edit.song.id)}
             onClose={() => setEdit(null)}
             onSave={async (removed) => {
-              if (removed && edit.song.id === current?.id) await dismiss(true)
+              if (removed) {
+                if (edit.song.id === queue.status?.projectId) await dismiss(true)
+                queue.items
+                  .filter((item) => (item.projectId || item.resultId) === edit.song.id)
+                  .forEach((item) => queue.change(item.id, null))
+              }
               await refresh()
             }}
           />

@@ -98,30 +98,36 @@ These platform files include the shared backend dependency set from `requirement
 
 ## Running in Development
 
-### Backend + Frontend
-
-From the repo root:
+From the repository root, run the desktop app with one command.
 
 ```bash
-npm run start
+npm run dev
 ```
 
-This starts:
+The launcher starts Flask on `http://127.0.0.1:5000` and Vite on `http://localhost:5173`, then opens Electron when both respond. Close the window on Windows or press Ctrl+C to stop the session. If either port is busy, the launcher exits and leaves existing processes alone.
 
-- Flask backend on `http://127.0.0.1:5000`
-- Vite frontend on `http://localhost:5173`
+Development uses the repository's `Library/` folder and a separate Electron profile (`%APPDATA%\unweave-studio-dev` on Windows). Set `UNWEAVE_DEVTOOLS=1` to open detached Chromium DevTools at startup.
 
-### Electron Shell
+For a Git Bash shortcut, run this once from the repository root and add the printed alias to `~/.bashrc`.
 
-In another terminal:
+```bash
+printf "alias unweave='node \"%s/scripts/dev.cjs\"'\n" "$PWD"
+```
+
+### Start with an empty development library
+
+Close the development app and run `unweave --reset` in Git Bash or `npm run dev -- --reset` from the repository root. Check the displayed path and enter `y` to confirm. Press Enter to cancel.
+
+**Reset permanently deletes the development `Library/` folder without creating a backup.** This removes the songs, separated tracks and SQLite database in that folder. The app then opens with a new, empty library. Preferences and the installed app's library stay intact. Reset is disabled when `LIBRARY_PATH` is set.
+
+### Running the servers and desktop separately
+
+To keep both servers running between desktop restarts, run `npm start` from the repository root. Once both servers are ready, run the Electron shell in a second terminal.
 
 ```bash
 cd electron
 npm run dev
 ```
-
-Electron will launch the desktop shell and connect to the local backend/frontend dev servers.
-Set `UNWEAVE_DEVTOOLS=1` before `npm run dev` to open detached Chromium DevTools at startup.
 
 ## Desktop E2E Test
 

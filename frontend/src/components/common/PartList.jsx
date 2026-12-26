@@ -15,7 +15,7 @@ export function PartLabel({ label, type, size = 17, children }) {
 
 export default function PartList({ stems, size = 17 }) {
   return (
-    <div className="part-list">
+    <span className="part-list">
       {groupParts(stems).map(({ label, type, versions }) => (
         <PartLabel key={label} label={label} type={type} size={size}>
           {versions.length > 1 && (
@@ -25,6 +25,6 @@ export default function PartList({ stems, size = 17 }) {
           )}
         </PartLabel>
       ))}
-    </div>
+    </span>
   )
 }

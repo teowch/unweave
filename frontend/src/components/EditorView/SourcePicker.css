@@ -1,0 +1,84 @@
+.studio .source-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  max-width: 100%;
+  padding: 1px 4px 1px 7px;
+  border-radius: 6px;
+  background: var(--weak);
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.studio.parts-panel .source-picker {
+  max-width: 34%;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.studio .source-picker > span {white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+.studio .source-picker:has(select:disabled) {opacity: .6}
+.studio .source-picker:has(select:enabled:hover, select:open) {color: var(--ac); background: var(--tint)}
+.studio .source-picker:has(select:open) svg {transform: rotate(180deg)}
+.studio .source-picker:has(select:focus-visible:not(:open)) {outline: 2px solid var(--ac); outline-offset: 1px}
+
+/* The row shows the short source name. The select keeps native keyboard,
+   focus and popup positioning, including inside the stem manager. */
+.studio .source-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font: inherit;
+}
+.studio .source-picker select:disabled {cursor: default}
+@supports (appearance: base-select) {
+  .studio .source-picker select, .studio .source-picker select::picker(select) {appearance: base-select}
+  .studio .source-picker select::picker(select) {
+    width: max-content;
+    min-width: 184px;
+    max-width: min(360px, 95vw);
+    margin-block: 5px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--top);
+    color: var(--ink);
+    box-shadow: 0 8px 24px light-dark(#16162c20, #0006);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .studio .source-picker option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    min-height: 38px;
+    border-radius: 7px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .studio .source-picker option:checked {color: var(--ac); background: var(--tint)}
+  .studio .source-picker option:hover {background: var(--weak)}
+  .studio .source-picker option:focus-visible {outline: 1px solid var(--ac); outline-offset: -1px}
+  .studio .source-picker option::checkmark {font-size: 14px; color: var(--ac)}
+
+  /* Keep a single text label for native menus, and separate the badge visually. */
+  .studio .source-picker option[data-badge] {font-size: 0}
+  .studio .source-picker option[data-badge]::before {content: attr(data-name); font-size: 13px}
+  .studio .source-picker option[data-badge]::after {
+    content: attr(data-badge);
+    margin-inline-start: auto;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: var(--base);
+    color: var(--sub);
+    font-size: 11px;
+    font-weight: 600;
+  }
+}

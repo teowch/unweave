@@ -24,3 +24,18 @@ def test_discard_deletes_project_by_project_id_for_recovery_decline(local_recove
     assert discarded is True
     assert project_service.get_sqlite_project(project_id) is None
     assert project_service.get_project_path(project_id) is None
+
+
+def test_discard_additional_job_keeps_existing_song(local_recovery_context):
+    context = local_recovery_context
+    service = context["project_service"]
+    job_id = context["job"]["id"]
+    project_id = context["project"]["id"]
+    with context["database"].transaction() as connection:
+        connection.execute("UPDATE processing_jobs SET requested_by = 'separate_more' WHERE id = ?", (job_id,))
+    before = service.get_sqlite_project_snapshot(project_id)
+    assert service.discard_recoverable_job(job_id)
+    assert service.get_sqlite_project_snapshot(project_id) == before
+    assert service.get_project_path(project_id) is not None
+    assert service.get_processing_job_snapshot(job_id)["job"]["state"] == "discarded"
+    assert service.get_active_processing_job_snapshot() is None

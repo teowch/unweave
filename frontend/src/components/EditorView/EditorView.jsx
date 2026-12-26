@@ -4,7 +4,8 @@ import { useAdditionalSeparation } from '../../hooks/useAdditionalSeparation'
 import { useAudioPlayer } from '../../hooks/useAudioPlayer'
 import { downloadStem } from '../../services/api'
 import { saveBlob } from '../../services/download'
-import { mixVolumes, outputSets, sortStems } from '../../services/listening'
+import { mixVolumes, outputSets, sortStems, stemInfo } from '../../services/listening'
+import { mixParts } from '../../services/parts'
 import { clamp, defaultStem, read, save, markRecent, mixDescription } from '../../services/studio'
 import { PageHeader } from '../common/Header'
 import Cover from '../common/Cover'
@@ -32,7 +33,7 @@ function Source({ id, url, register, loaded, onError }) {
 }
 
 export default function EditorView({
-  track, suspended, onProjectRefresh, onConsistencyIssue, prefs, status, checkProcessing, dismissCompleted,
+  track, suspended, onProjectRefresh, onConsistencyIssue, prefs, queue,
 }) {
   const { audioUrls, peaks, failed } = useProjectData(track, onConsistencyIssue)
   const [initial] = useState(() => read('mix:' + track.id, {}))
@@ -40,6 +41,8 @@ export default function EditorView({
     (initial.ids || outputSets(track.stems)[0]?.stems || []).filter((id) => track.stems.includes(id)),
   )
   const [mix, setMix] = useState(initial.states || {})
+  const [lastSources, setLastSources] = useState(initial.lastSources || {})
+  const groups = useMemo(() => mixParts(track.stems, ids, lastSources), [track.stems, ids, lastSources])
   const [undo, setUndo] = useState(null)
   const [loop, setLoop] = useState(initial.loop || null)
   const [speed, setSpeed] = useState(initial.speed || 1)
@@ -47,7 +50,7 @@ export default function EditorView({
   const [comparing, compare] = useState(false)
   const [selection, setSelection] = useState(null)
   const [expanded, setExpanded] = useState(false)
-  const job = useAdditionalSeparation({ track, status, onProjectRefresh, checkProcessing, dismissCompleted })
+  const job = useAdditionalSeparation({ track, queue, onProjectRefresh })
   const saved = useRef(null)
   const exportButton = useRef()
   const returnPoint = useRef(0)
@@ -86,7 +89,7 @@ export default function EditorView({
 
   useLayoutEffect(() => {
     if (!selection)
-      saved.current = { ids, states: mix, loop, speed, position, duration: duration || initial.duration }
+      saved.current = { ids, states: mix, lastSources, loop, speed, position, duration: duration || initial.duration }
   })
   useEffect(() => {
     markRecent(track.id)
@@ -140,6 +143,9 @@ export default function EditorView({
     const next = ids.filter((id) => id !== from)
     if (to && !next.includes(to)) next.push(to)
     if (!next.length) pause()
+    if (from && !to) {
+      setLastSources((old) => ({ ...old, [stemInfo(from).label]: from }))
+    }
     if (from && to) {
       // Switching versions replaces the source under the existing controls.
       setMix((old) => ({ ...old, [to]: states[from] }))
@@ -200,7 +206,7 @@ export default function EditorView({
           '--b': percent(displayedLoop?.[1] || 0),
         }}
       >
-        <PageHeader song back="Songs" status={status}>
+        <PageHeader song back="Songs">
           <div className="song flex">
             <Cover song={track} />
             <div>
@@ -224,7 +230,21 @@ export default function EditorView({
                   track.name
                 )}
               </h2>
-              <div className="small">{caption}</div>
+              {selection || comparing ? (
+                <div className="small">{caption}</div>
+              ) : (
+                <button
+                  className="small mix-summary"
+                  aria-haspopup="dialog"
+                  aria-label={'Manage stems · ' + caption + (job.added.length ? ' · New' : '')}
+                  title="Manage stems and download files"
+                  onClick={() => job.setPage('mix')}
+                >
+                  <span>{caption}</span>
+                  {job.added.length > 0 && <span className="parts-status">New</span>}
+                  <Icon name="down" size={14} />
+                </button>
+              )}
             </div>
           </div>
           {!selection && (
@@ -308,9 +328,10 @@ export default function EditorView({
             reset={reset}
             undo={!!undo}
             clearSolo={() => ids.forEach((id) => update(id, 'solo', false))}
-            openBrowser={() => job.setPage('mix')}
-            partsStatus={job.badge}
-            remove={(id) => changePart(id, null)}
+            openSeparation={() => job.setPage('more')}
+            separationLabel={job.actionLabel}
+            changePart={changePart}
+            groups={groups}
             download={download}
             seek={seekWithin}
             loop={loop}
@@ -321,6 +342,7 @@ export default function EditorView({
         <StemBrowser
           suspended={suspended}
           track={track}
+          groups={groups}
           ids={ids}
           states={states}
           icons={prefs.icons}

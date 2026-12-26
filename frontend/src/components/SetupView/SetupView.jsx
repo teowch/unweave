@@ -6,6 +6,23 @@ function size(bytes) {
   return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : Math.ceil(bytes / 1e6) + ' MB'
 }
 
+function SetupDetails({ update, device }) {
+  return (
+    <details className="setup-details">
+      <summary>Details</summary>
+      <dl>
+        <div><dt>Engine</dt><dd>{device?.toUpperCase() || 'Checking'}</dd></div>
+        {update.package && <>
+          <div><dt>Package {update.index} of {update.count}</dt><dd>{update.package}</dd></div>
+          <div><dt>Download</dt><dd>{size(update.bytesReady)} of {size(update.bytesTotal)}</dd></div>
+          <div><dt>Verified packages</dt><dd>{update.verified} of {update.count}</dd></div>
+        </>}
+        {update.progress >= 90 && <div><dt>Startup check</dt><dd>Testing the selected device and local service</dd></div>}
+      </dl>
+    </details>
+  )
+}
+
 export default function SetupView({ required, onSetupComplete }) {
   const desktop = window.electronAPI
   const navigate = useNavigate()
@@ -25,6 +42,7 @@ export default function SetupView({ required, onSetupComplete }) {
     desktop.getSetupPlan().then(async result => {
       if (!mounted) return
       if (result.running) {
+        setDevice(result.installingDevice)
         setUpdate({ step: 'Resuming setup', progress: 0 })
         // Reattach to the single in-flight operation after a window reload.
         await desktop.startGpuSetup()
@@ -62,6 +80,7 @@ export default function SetupView({ required, onSetupComplete }) {
     } catch (err) {
       const next = await desktop.getSetupPlan()
       setPlan(next)
+      if (!next.options.some(item => item.device === device)) setDevice(next.options[0].device)
       setError(next.error || err.message)
       setUpdate(null)
     }
@@ -78,9 +97,11 @@ export default function SetupView({ required, onSetupComplete }) {
             <div className="flex"><h2>{update.step}</h2><strong className="push tabular">{update.progress}%</strong></div>
             <progress max="100" value={update.progress} />
             <div className="flex">
-              <p>{update.detail}</p>
+              <p>{update.step === 'Downloading audio engine' && update.bytesTotal
+                ? size(update.bytesReady) + ' of ' + size(update.bytesTotal) : update.detail}</p>
               {update.progress < 90 && <button className="soft push" onClick={() => desktop.cancelSetup()}>Cancel</button>}
             </div>
+            <SetupDetails update={update} device={device} />
           </div>
         ) : plan ? (
           <>
@@ -88,8 +109,9 @@ export default function SetupView({ required, onSetupComplete }) {
             <p>Processing runs on this computer. Unweave downloads each separation model the first time you use it.</p>
             {plan.options.map(item => (
               <label key={item.device} className="flex">
-                <input type="radio" name="device" checked={device === item.device} onChange={() => setDevice(item.device)} />
+                <input type="radio" name="device" value={item.device} checked={device === item.device} onChange={() => setDevice(item.device)} />
                 <span><strong>{item.name}</strong>
+                  {item.device !== 'cpu' && <span className="recommended">Recommended</span>}
                   <small>{item.device === 'cpu' ? 'Slower processing' : item.device.toUpperCase() + ' acceleration'}</small>
                 </span>
                 <span className="push">{item.bytes ? size(item.bytes) : 'Installed'}</span>

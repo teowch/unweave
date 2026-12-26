@@ -29,14 +29,18 @@ const RecoveryPrompt = ({
   const primaryMode = canSafeResume ? 'safe_resume' : (canRerunFromSource ? 'rerun_from_source' : null)
   const primaryLabel = canSafeResume ? 'Recover Project' : 'Rerun From Source'
   const primaryPendingLabel = canSafeResume ? 'Recovering...' : 'Rerunning...'
-  const helperCopy = canSafeResume
-    ? 'Completed steps will be kept. The interrupted step will be cleaned and run again before processing continues.'
-    : 'Safe step-by-step recovery is not available for this project. You can rerun it from the original source or discard it.'
+  const additional = recoveryJob?.additional
+  const helperCopy = additional
+    ? 'Stop this separation to keep the song, your mix and all completed parts.'
+    : canSafeResume
+      ? 'Completed steps will be kept. The interrupted step will be cleaned and run again before processing continues.'
+      : 'Safe step-by-step recovery is not available for this project. You can rerun it from the original source or discard it.'
 
   const projectName = recoveryJob?.projectName || 'Untitled Project'
-  const discardDetail = useMemo(() => (
-    `Discard interrupted project: Remove ${projectName} from Unweave and delete its folder from Library? This cannot be undone.`
-  ), [projectName])
+  const discardDetail = useMemo(() => additional
+    ? 'Stop separating more parts for ' + projectName + '? Only unfinished parts will be discarded.'
+    : `Remove ${projectName} from Unweave and delete its folder from Library? This cannot be undone.`,
+  [additional, projectName])
 
   useEffect(() => {
     primaryActionRef.current?.focus()
@@ -98,7 +102,7 @@ const RecoveryPrompt = ({
         <h2 id="recovery-prompt-title" className="recovery-prompt__title">Recover interrupted processing?</h2>
         <p className="recovery-prompt__project-name">{projectName}</p>
         <p id="recovery-prompt-description" className="recovery-prompt__body">
-          {recoveryJob?.recoveryMessage || `${projectName} was interrupted before processing finished. Recover to keep completed steps and continue from the interrupted batch, or discard to remove this project and its files from Library.`}
+          {recoveryJob?.recoveryMessage || (additional ? 'Separate more was interrupted before all parts were ready.' : `${projectName} was interrupted before processing finished. Recover to keep completed steps and continue from the interrupted batch, or discard to remove this project and its files from Library.`)}
         </p>
 
         <section className={`recovery-prompt__detail ${canSafeResume ? 'is-accented' : ''}`}>
@@ -143,7 +147,7 @@ const RecoveryPrompt = ({
             onClick={confirmingDiscard ? onCancelDiscard : onStartDiscard}
             disabled={Boolean(pendingAction)}
           >
-            {confirmingDiscard ? 'Keep Prompt Open' : 'Discard'}
+            {confirmingDiscard ? 'Keep Prompt Open' : additional ? 'Stop separation' : 'Discard'}
           </button>
         </div>
 
@@ -157,7 +161,7 @@ const RecoveryPrompt = ({
                 onClick={onDiscard}
                 disabled={Boolean(pendingAction)}
               >
-                {pendingAction === 'discard' ? 'Discarding...' : 'Delete Project Folder'}
+                {pendingAction === 'discard' ? 'Discarding...' : additional ? 'Keep song and stop' : 'Delete Project Folder'}
               </button>
               <button
                 type="button"

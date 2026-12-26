@@ -26,12 +26,12 @@ test('queue a second song, personalize the mixer, and manage songs', async ({ re
     });
     await page.getByLabel('Song name').fill('Second take');
     await button('Add to queue').click();
-    await expect(page.getByText('Next in queue')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Up next' }).getByRole('listitem').first()).toContainText('Second take');
     await expect(page.locator('.job .cancel-job')).toBeVisible();
     await shot('queue');
     await expect(page.locator('.job.finished')).toContainText('Second take', { timeout: 240000 });
     await expect(button('Open mix for Night Drive')).toBeVisible();
-    await button('Open mix').click();
+    await button('Open mix for Second take').click();
     await expect(button('Play')).toBeEnabled();
     await button('Songs').click();
     await button('Open mix for Night Drive').click();

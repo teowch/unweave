@@ -12,7 +12,7 @@ from typing import List, Dict, Any, Optional
 from utils.sanitize import sanitize_filename
 from utils.waveform import precompute_waveform, precompute_waveforms_for_outputs
 
-from AudioProcessor import AudioProcessor
+from AudioProcessor import AudioProcessor, SilentVocalTrack
 from modules import MODULE_REGISTRY, get_dependency_chain, get_module
 from services.import_control import ImportCancelled, checkpoint
 from persistence.module_state import AUDIO_EXTENSIONS
@@ -27,6 +27,7 @@ class AudioService:
         self.file_service = file_service
         self.processor = AudioProcessor()
         self._recovery_lock = threading.Lock()
+        self.model_download = None
 
     def process_url(self, project_id, url, modules_to_run, sse_message_handler, display_name=None):
         """Own the URL job from its durable plan through download and separation."""
@@ -111,7 +112,12 @@ class AudioService:
         if job["state"] in {"failed", "awaiting_recovery"}:
             return
         download_failed = job["source_type"] == "url" and job["download_state"] != "completed"
-        state = "failed" if download_failed and not recovering else "awaiting_recovery"
+        additional = job.get("requested_by") == "separate_more"
+        # An ordinary error in Separate more can be retried from Processes.
+        # An interrupted worker still goes through the recovery flow.
+        if additional and not recovering:
+            self.project_service.clean_unfinished_additions(snapshot)
+        state = "failed" if (download_failed or additional) and not recovering else "awaiting_recovery"
         fields = {"finished_at": self._timestamp()}
         if download_failed:
             fields["download_state"] = "failed"
@@ -129,6 +135,7 @@ class AudioService:
         source_type: str = "local_file",
         job_id: Optional[str] = None,
         recovery_batches: Optional[List[Dict[str, Any]]] = None,
+        requested_by: str = "user",
     ) -> Dict[str, Any]:
         """
         Runs the separation process for a project.
@@ -168,7 +175,7 @@ class AudioService:
                         "state": "running",
                         "source_type": source_type,
                         "source_name": filename,
-                        "requested_by": "user",
+                        "requested_by": requested_by,
                         "download_state": "completed" if source_type == "url" else "pending",
                         "download_progress": 100 if source_type == "url" else 0,
                         "started_at": self._timestamp(),
@@ -242,6 +249,7 @@ class AudioService:
                     sse_message_handler.set_module(module_name)
                     sse_message_handler.set_current_model(config["model"])
 
+                    self.model_download = None
                     outputs = self.processor.execute_module(
                         module_name=module_name,
                         input_path=input_path,
@@ -299,7 +307,16 @@ class AudioService:
                             error_message=str(exc),
                             cleanup_required=True,
                         )
-                        self._finish_failed_job(job_id, sse_message_handler, owner=owner)
+                        if isinstance(exc, SilentVocalTrack) and recovery_batches is None:
+                            # The saved vocal stem is valid but silent. Repeating the
+                            # same pass won't help. Release the queue and keep the mix.
+                            self.project_service.update_processing_job_state(
+                                job_id, "failed", finished_at=self._timestamp(),
+                            )
+                            self._publish_processing_updated(sse_message_handler, job_id, project_id, "failed")
+                        else:
+                            self._finish_failed_job(job_id, sse_message_handler, owner=owner,
+                                                    recovering=recovery_batches is not None)
                 raise
             finally:
                 self.project_service.clear_processing_job_active(job_id, owner)
@@ -316,7 +333,17 @@ class AudioService:
 
     def _build_batch_progress_callback(self, job_id: str, batch_order: int, sse_message_handler, callback):
         def wrapped(message: str, event_type: str = "processing"):
+            # Model files are cached independently. Their transfer percentage
+            # must never advance the recoverable separation batch.
+            if event_type == "model_download":
+                percent, separator, filename = message.partition("% downloading ")
+                if separator and percent.isdecimal():
+                    self.model_download = (
+                        {"job_id": job_id, "filename": filename, "progress": int(percent)}
+                        if int(percent) < 100 else None
+                    )
             if event_type == "processing" and "%" in message:
+                self.model_download = None
                 try:
                     percentage = message.split("%")[0].strip().split()[-1]
                     self.project_service.update_processing_batch_state(

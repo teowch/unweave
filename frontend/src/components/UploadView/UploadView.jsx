@@ -67,12 +67,12 @@ export default function UploadView({ queue }) {
     e.preventDefault()
     if (!plan.length || loading || moduleError || (file && !name.trim())) return
     queue.enqueue({ file, url: file ? '' : url.trim(), name: name.trim(), modules: plan })
-    navigate('/library', { replace: true })
+    navigate('/processes', { replace: true })
   }
   return (
     <div className="studio adding">
       <section className="importer">
-        <PageHeader title="Add song" back="Songs" status={queue.status}>
+        <PageHeader title="Add song" back="Songs">
           {review ? (
             <button
               className="soft push"

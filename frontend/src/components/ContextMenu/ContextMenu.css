@@ -70,3 +70,43 @@
 .context-menu-item:active:not(.disabled) {
     transform: scale(0.98);
 }
+
+.context-menu.track-menu {
+    width: max-content;
+    min-width: 178px;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 5px;
+    border-color: var(--border);
+    border-radius: 12px;
+    background: light-dark(#fff, #1b1c23);
+    box-shadow: 0 8px 24px light-dark(#16162c20, #0006);
+    animation: none;
+}
+
+.track-menu .context-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 35px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-weight: 500;
+    transition: background-color .12s;
+}
+
+.track-menu .context-menu-item svg {color: var(--text-sub)}
+.track-menu .context-menu-item:focus-visible {outline: 2px solid var(--tone); outline-offset: -2px}
+.track-menu .context-menu-item:enabled:hover {background: color-mix(in srgb, var(--tone) 12%, transparent)}
+.track-menu .context-menu-item:enabled:hover svg {color: var(--tone)}
+.track-menu .context-menu-separator {margin: 4px 6px}
+.track-menu .context-menu-item:last-child svg {
+    color: var(--tone);
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    stroke-width: 2.2;
+}
+
+@media (pointer:coarse) {
+    .track-menu .context-menu-item {min-height: 44px}
+}
